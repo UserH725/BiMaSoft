@@ -652,6 +652,19 @@
   #hdr { height: calc(100vh - 12px); height: calc(100dvh - 12px); padding-left: 12px; }
   .sbb { left: 0; }
   .sb.l.l0 { left: 0; z-index: 11; }
+
+  /* ===== Riquadro "brano in onda" al centro dello schermo, a ogni cambio brano ===== */
+  #songPop { position: fixed; left: 50%; top: 50%; z-index: 55; width: min(86vw, 460px); padding: 18px 22px 20px; border-radius: 18px; text-align: center; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    background: rgba(8,8,14,.78); border: 1px solid rgba(255,255,255,.22); box-shadow: 0 10px 44px rgba(0,0,0,.7), 0 0 0 1px rgba(0,0,0,.4);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2);
+    opacity: 0; visibility: hidden; transform: translate(-50%, -46%) scale(.94); transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s; }
+  #songPop.show { opacity: 1; visibility: visible; transform: translate(-50%, -50%) scale(1); transition: opacity .35s ease, transform .35s ease; }
+  #songPopLg { display: block; width: 84px; height: 84px; object-fit: contain; filter: drop-shadow(0 1px 4px rgba(0,0,0,.75)); }
+  #songPopLg[hidden] { display: none; }
+  #songPopRad { max-width: 100%; font-family: 'Nunito', 'Segoe UI', system-ui, Roboto, Arial, sans-serif; font-weight: 800; font-size: clamp(20px, 5.2vw, 30px); line-height: 1.15; color: #ffe600; overflow-wrap: anywhere; text-shadow: 0 1px 3px #000; }
+  #songPopSong { max-width: 100%; font-family: 'Source Sans 3', 'Segoe UI', system-ui, Roboto, Arial, sans-serif; font-weight: 600; font-size: clamp(15px, 4vw, 21px); line-height: 1.25; color: #fff; overflow-wrap: anywhere; text-shadow: 0 1px 3px #000; }
+  @media (prefers-reduced-motion: reduce) { #songPop, #songPop.show { transition: opacity .2s ease; transform: translate(-50%, -50%); } }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.17/hls.min.js"></script>
 </head>
@@ -723,6 +736,7 @@
 
 <div id="mgr" hidden=""></div>
 
+<div id="songPop" role="status" aria-live="polite" aria-atomic="true"><img id="songPopLg" alt="" hidden><div id="songPopRad"></div><div id="songPopSong"></div></div>
 <div id="tvOv" role="dialog" aria-modal="true" aria-label="Video TV" hidden>
   <div id="tvBar"><span id="tvTitle"></span><button id="tvX" type="button" aria-label="Chiudi il video">&times;</button></div>
   <div id="tvBox"><video id="tvVid" controls playsinline></video><div id="tvMsg" role="status" aria-live="polite" hidden></div></div>
@@ -1160,12 +1174,12 @@ window.hdrGeo = function () {
     cur = i; uIdx = 0; tries = 0;
     if (changed) alignCur();
     cands = candidates(STATIONS[i]);
-    songReset();
+    songReset(); songPopHide();
     store('radioLast', STATIONS[i].name);
     setMedia();
     if (autoplay) { userWants = true; wantPlay = true; start(); lastPoll = Date.now(); pollSong(); } else { setSt('off', 'pronta'); }
   }
-  function stop() { wantPlay = false; songReset(); ++gen; teardown(); haltAudio(); setSt('off', 'in pausa'); }
+  function stop() { wantPlay = false; songReset(); songPopHide(); ++gen; teardown(); haltAudio(); setSt('off', 'in pausa'); }
   function step(d) {
     if (!STATIONS.length) return;
     /* precedente / successiva seguono l'ordine mostrato in lista (non raggiungibili in fondo) */
@@ -1551,7 +1565,28 @@ window.hdrGeo = function () {
   /* brano in onda: cambia subito se la nuova info è diversa, se è uguale non si tocca nulla (SONG_HOLD = tenuta minima opzionale in ms); un'info vuota/non letta non cancella quello mostrato */
   var SONG_HOLD = 0, EMPTY_HOLD = 60000, songAt = 0, pendSong = null, pendT = null, emptySince = 0;
   function songReset() { song = ''; songAt = 0; pendSong = null; emptySince = 0; clearTimeout(pendT); pendT = null; if (SB) { SB.seen = false; songStarted(''); } }
-  function applySong(s) { pendSong = null; if (s === song) return; song = s; songAt = Date.now(); songStarted(s); updateNow(); setMedia(); }
+  function applySong(s) { pendSong = null; if (s === song) return; song = s; songAt = Date.now(); songStarted(s); updateNow(); setMedia(); if (s) songPopShow(s); }
+  /* riquadro centrale a ogni cambio brano: logo / nome radio / artista - brano (3 righe centrate), sparisce da solo dopo qualche secondo */
+  var songPopEl = document.getElementById('songPop'), songPopT = null, SONGPOP_MS = 5000, songPopY = null, songPopX = 0, songPopUser = false;
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { if (songPopY !== null) songPopUser = true; }, { passive: true }); });
+  function songPopShow(s) {
+    if (!songPopEl || typeof ovOpen !== 'undefined' && ovOpen || typeof tvOpen !== 'undefined' && tvOpen) return;
+    var name = cur >= 0 && STATIONS[cur] ? STATIONS[cur].name : '';
+    if (!name || !s) return;
+    setLg(document.getElementById('songPopLg'), name);
+    document.getElementById('songPopRad').textContent = name;
+    document.getElementById('songPopSong').textContent = s;
+    if (!songPopEl.classList.contains('show')) { songPopY = window.pageYOffset; songPopX = window.pageXOffset; songPopUser = false; }
+    songPopEl.classList.add('show');
+    clearTimeout(songPopT);
+    songPopT = setTimeout(function () {
+      songPopEl.classList.remove('show');
+      /* alla chiusura la videata torna dov'era (se nel frattempo non l'hai spostata tu) */
+      if (songPopY !== null && !songPopUser && (Math.abs(window.pageYOffset - songPopY) > 1 || Math.abs(window.pageXOffset - songPopX) > 1)) window.scrollTo({ top: songPopY, left: songPopX, behavior: 'smooth' });
+      songPopY = null;
+    }, SONGPOP_MS);
+  }
+  function songPopHide() { if (songPopEl) { clearTimeout(songPopT); songPopEl.classList.remove('show'); songPopY = null; } }
   function setSong(s) {
     s = (s === null || s === undefined) ? '' : String(s);
     if (!s) {
