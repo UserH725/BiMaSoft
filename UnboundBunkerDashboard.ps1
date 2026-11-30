@@ -11545,13 +11545,18 @@ $HtmlFleet = @'
   .kpi .v { font-size: 24px; font-weight: 600; margin-top: 2px; }
   .kpi .d { color: var(--dim); font-size: 12px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
-  .hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 10px; }
+  .hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 10px; flex-wrap: wrap; }
   .hd .note { font-weight: 400; color: var(--dim); font-size: 12px; }
+  .hd select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 5px 8px; font-family: inherit; font-size: 13px; }
   .lg { display: flex; gap: 14px; font-weight: 400; font-size: 12px; color: var(--dim); }
   .lg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; border: 1px solid var(--border-strong); background: var(--panel-2); }
   .banner.warn { border-color: var(--amber); color: var(--amber); }
   .banner.err { border-color: var(--red); color: var(--red); }
+  .notes { list-style: none; margin: 0; padding: 0; }
+  .notes li { padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; display: flex; gap: 9px; align-items: baseline; }
+  .notes li:last-child { border-bottom: 0; }
+  .notes .tag { flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
   .rowbar { display: grid; grid-template-columns: 150px 1fr 150px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
   .rowbar .tr { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
   .rowbar .fi { background: var(--accent); height: 100%; border-radius: 4px; }
@@ -11560,14 +11565,17 @@ $HtmlFleet = @'
   .hm .nm { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm .c { height: 18px; border-radius: 2px; }
   .hm .c.none { border: 1px dashed var(--border-strong); }
+  .hm .ch { color: var(--dim); font-size: 11px; text-align: center; }
+  .hm.big .c { height: 26px; }
   .hmx { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 6px; }
   .tw { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
   td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   td.num { text-align: right; font-family: var(--font-mono); }
+  tr.tot td { font-weight: 600; border-top: 1px solid var(--border-strong); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
-  .ok { color: var(--green); } .bad { color: var(--red); } .mid { color: var(--amber); }
+  .ok { color: var(--green); } .bad { color: var(--red); } .mid { color: var(--amber); } .dim { color: var(--dim); }
   .ver { font-family: var(--font-mono); font-size: 12px; }
   .ver.diff { color: var(--amber); }
   .foot { color: var(--dim); font-size: 12px; margin-top: 14px; }
@@ -11588,18 +11596,27 @@ $HtmlFleet = @'
 </div>
 <div id="banner"></div>
 <div id="app"></div>
-<div class="foot">Un report arriva ogni 2 ore da ciascun PC. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Giorni calcolati sul fuso Europe/Rome.</div>
+<div class="foot">Un report arriva ogni 2 ore da ciascun PC e copre le 2 ore precedenti. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Giorni e fasce orarie sul fuso Europe/Rome; fascia lavorativa = lun-ven 08-20.</div>
 
 <script>
 (function () {
-  var SILENT_MIN = 180;
-  var timer = null;
+  // Soglie delle segnalazioni (modificabili qui)
+  var SILENT_MIN = 180;        // minuti senza report prima di dichiarare un PC silenzioso
+  var WORK_FROM = 4, WORK_TO = 9;   // fasce da 2 ore: 4 = 08-10 ... 9 = 18-20 (lun-ven)
+  var OFF_ALERT = 35;          // % di query fuori fascia lavorativa oltre la quale segnalare
+  var BLK_DIFF_ALERT = 15;     // punti di % blocchi di differenza dagli altri PC
+  var WOW_ALERT = 50;          // % di variazione settimanale delle query
+  var MIN_Q = 2000;            // query minime per giudicare un valore
+  var MISS_DAYS_ALERT = 2;     // giorni feriali senza report negli ultimi 14
+  var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+  var timer = null, lastData = null, selPc = '*';
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
   function fmt(n) { return Number(n || 0).toLocaleString('it-IT'); }
   function pct(a, b) { return b > 0 ? (a / b * 100) : 0; }
   function pct1(v) { return v.toFixed(1).replace('.', ',') + '%'; }
+  function sgn1(v) { var r = v.toFixed(1); if (parseFloat(r) === 0) { return '0,0'; } return (v > 0 ? '+' : '') + r.replace('.', ','); }
   function short(v) {
     if (v >= 1e6) { return (v / 1e6).toFixed(1).replace('.', ',') + ' mln'; }
     if (v >= 1e3) { return Math.round(v / 1e3) + 'k'; }
@@ -11613,6 +11630,8 @@ $HtmlFleet = @'
     return Math.floor(h / 24) + ' g';
   }
   function dm(s) { return s.substr(8, 2) + '/' + s.substr(5, 2); }
+  function dow(s) { return (new Date(Date.UTC(+s.substr(0, 4), +s.substr(5, 2) - 1, +s.substr(8, 2))).getUTCDay() + 6) % 7; }
+  function sum(a, from, to) { var s = 0; for (var i = from; i <= to; i++) { s += Number((a || [])[i] || 0); } return s; }
   function niceMax(v) {
     if (v <= 0) { return 1; }
     var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
@@ -11625,6 +11644,23 @@ $HtmlFleet = @'
     return best;
   }
   function setBanner(txt, cls) { $('banner').innerHTML = txt ? '<div class="banner ' + (cls || '') + '">' + esc(txt) + '</div>' : ''; }
+  function firstDay(p) { for (var i = 0; i < p.rd.length; i++) { if (p.rd[i] > 0) { return i; } } return 99; }
+  function offShare(p) {
+    if (!p.wq) { return null; }
+    var tot = 0, off = 0;
+    for (var w = 0; w < 7; w++) {
+      for (var h = 0; h < 12; h++) {
+        var v = Number(p.wq[w * 12 + h] || 0); tot += v;
+        if (w >= 5 || h < WORK_FROM || h > WORK_TO) { off += v; }
+      }
+    }
+    return tot > 0 ? off / tot * 100 : null;
+  }
+  function wowOf(qd, bd, valid) {
+    var n = qd.length;   // ultimi 7 giorni completi (oggi escluso) contro i 7 precedenti
+    var cq = sum(qd, n - 8, n - 2), pq = sum(qd, n - 15, n - 9), cb = sum(bd, n - 8, n - 2), pb = sum(bd, n - 15, n - 9);
+    return { cq: cq, pq: pq, valid: valid && pq >= MIN_Q, dq: pq > 0 ? (cq - pq) / pq * 100 : null, cp: pct(cb, cq), pp: pct(pb, pq) };
+  }
 
   function chartDaily(d) {
     var W = 900, H = 230, L = 48, R = 8, T = 10, B = 26, n = d.days.length;
@@ -11649,6 +11685,27 @@ $HtmlFleet = @'
       }
     }
     return s + '</svg>';
+  }
+
+  function chartPct(d) {
+    var W = 900, H = 170, L = 48, R = 12, T = 10, B = 24, n = d.days.length, ih = H - T - B, iw = W - L - R, vals = [], mxv = 1, i;
+    for (i = 0; i < n; i++) { var q = d.day.q[i]; var v = q >= 200 ? pct(Math.min(d.day.blk[i], q), q) : null; vals.push(v); if (v !== null && v > mxv) { mxv = v; } }
+    var mx = niceMax(mxv), s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Percentuale di query bloccate per giorno">';
+    for (var g = 0; g <= 4; g++) {
+      var y = T + ih - ih * g / 4;
+      s += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="rgba(255,255,255,0.08)" />';
+      s += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + Math.round(mx * g / 4) + '%</text>';
+    }
+    var path = '', pen = false, pts = '';
+    for (i = 0; i < n; i++) {
+      var x = L + iw * (n > 1 ? i / (n - 1) : 0);
+      if (i % 5 === 0 || i === n - 1) { s += '<text x="' + x.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + dm(d.days[i]) + '</text>'; }
+      if (vals[i] === null) { pen = false; continue; }
+      var yy = T + ih - ih * vals[i] / mx;
+      path += (pen ? 'L' : 'M') + x.toFixed(1) + ' ' + yy.toFixed(1) + ' '; pen = true;
+      pts += '<circle cx="' + x.toFixed(1) + '" cy="' + yy.toFixed(1) + '" r="3" fill="#ff5c5c"><title>' + esc(dm(d.days[i]) + ': ' + pct1(vals[i]) + ' bloccate') + '</title></circle>';
+    }
+    return s + '<path d="' + path + '" fill="none" stroke="#ff5c5c" stroke-width="1.6" />' + pts + '</svg>';
   }
 
   function chartLists(d) {
@@ -11683,46 +11740,145 @@ $HtmlFleet = @'
     return s;
   }
 
+  // Mappa oraria: 7 giorni della settimana x 12 fasce da 2 ore, somma dei 30 giorni
+  function hourMap(d) {
+    var pcs = d.pcs || [];
+    if (!pcs.length || !pcs[0].wq) { return '<div class="dim">Dati orari non disponibili: aggiorna il proxy flotta con la versione di buildSummary che include le fasce orarie.</div>'; }
+    var m = [], w, h, mx = 1, tot = 0, off = 0;
+    for (w = 0; w < 7; w++) { m.push([]); for (h = 0; h < 12; h++) { m[w].push(0); } }
+    pcs.forEach(function (p) {
+      if (selPc !== '*' && p.pc !== selPc) { return; }
+      for (w = 0; w < 7; w++) { for (h = 0; h < 12; h++) { m[w][h] += Number(p.wq[w * 12 + h] || 0); } }
+    });
+    for (w = 0; w < 7; w++) { for (h = 0; h < 12; h++) { var v = m[w][h]; if (v > mx) { mx = v; } tot += v; if (w >= 5 || h < WORK_FROM || h > WORK_TO) { off += v; } } }
+    var s = '<div class="hm big" style="grid-template-columns:44px repeat(12, minmax(0,1fr))"><span></span>';
+    for (h = 0; h < 12; h++) { s += '<span class="ch">' + String(h * 2).padStart(2, '0') + '</span>'; }
+    for (w = 0; w < 7; w++) {
+      s += '<span class="nm">' + DAYS_IT[w] + '</span>';
+      for (h = 0; h < 12; h++) {
+        var a = m[w][h] > 0 ? 0.1 + 0.9 * (m[w][h] / mx) : 0;
+        var hh = String(h * 2).padStart(2, '0') + '-' + String(h * 2 + 2).padStart(2, '0');
+        s += '<span class="c' + (m[w][h] > 0 ? '' : ' none') + '" style="' + (m[w][h] > 0 ? 'background:rgba(79,179,255,' + a.toFixed(2) + ')' : '') + '" title="' +
+             esc(DAYS_IT[w] + ' ' + hh + ': ' + fmt(m[w][h]) + ' query in 30 giorni') + '"></span>';
+      }
+    }
+    s += '</div><div class="hmx"><span>ore di inizio fascia (2 ore ciascuna)</span><span>fuori fascia lavorativa: ' + pct1(pct(off, tot)) + ' delle query</span></div>';
+    return s;
+  }
+
   function flag(v, okTxt, badTxt) {
     return v ? '<span class="ok">' + okTxt + '</span>' : '<span class="bad">' + badTxt + '</span>';
   }
 
-  function table(d) {
-    var pcs = d.pcs || [];
-    var ref = { bat: mode(pcs.map(function (p) { return (p.ver || {}).bat; })), ub: mode(pcs.map(function (p) { return (p.ver || {}).ub; })),
-                svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
+  function table(d, ref) {
+    var pcs = d.pcs || [], now = Date.now();
     function vc(p, k) {
       var v = (p.ver || {})[k] || 'n/d', diff = (ref[k] && v !== ref[k]);
       return '<td class="ver' + (diff ? ' diff' : '') + '"' + (diff ? ' title="diversa dalla maggioranza dei PC (' + esc(ref[k]) + ')"' : '') + '>' + esc(v) + '</td>';
     }
-    var s = '<div class="tw"><table><thead><tr><th>Stato</th><th>PC</th><th>Query 30 g</th><th>Bloccate 30 g</th><th>Ultimo report</th><th>Rete</th>' +
+    var s = '<div class="tw"><table><thead><tr><th>Stato</th><th>PC</th><th>Query 30 g</th><th>Bloccate 30 g</th><th>Ultimo report</th><th>Presenza</th><th>Fuori orario</th><th>Rete</th>' +
             '<th>BAT</th><th>Unbound</th><th>Servizio</th><th>Dashboard</th><th>Profilo</th></tr></thead><tbody>';
     pcs.forEach(function (p) {
       var st = p.silent ? '<span class="bad"><span class="dot" style="background:#ff5c5c"></span>SILENZIOSO da ' + ago(p.min) + '</span>'
                         : '<span class="ok"><span class="dot" style="background:#3ddc84"></span>attivo</span>';
+      var pres = 'n/d', ptip = '';
+      if (p.first) {
+        var exp = Math.floor((now - Date.parse(p.first)) / 7200000) + 1;
+        pres = exp > 0 ? Math.min(100, Math.round(p.rep / exp * 100)) + '%' : 'n/d';
+        ptip = ' title="' + p.rep + ' report ricevuti su ' + exp + ' attesi (1 ogni 2 ore) dal primo report. Un PC spento di notte ha una presenza bassa: e\' normale."';
+      }
+      var os = offShare(p);
       s += '<tr><td>' + st + '</td><td>' + esc(p.pc) + '</td><td class="num">' + fmt(p.q) + '</td><td class="num">' + fmt(p.blk) + ' (' + pct1(pct(p.blk, p.q)) + ')</td>' +
-           '<td>' + ago(p.min) + ' fa</td><td>' + flag(p.ipv4, 'IPv4 OK', 'IPv4 assente') + ' &middot; ' + flag(p.ipv6, 'IPv6 OK', 'IPv6 assente') + ' &middot; ' + flag(p.engine, 'motore OK', 'motore FERMO') + '</td>' +
+           '<td>' + ago(p.min) + ' fa</td><td class="num"' + ptip + '>' + pres + '</td><td class="num">' + (os === null ? 'n/d' : pct1(os)) + '</td>' +
+           '<td>' + flag(p.ipv4, 'IPv4 OK', 'IPv4 assente') + ' &middot; ' + flag(p.ipv6, 'IPv6 OK', 'IPv6 assente') + ' &middot; ' + flag(p.engine, 'motore OK', 'motore FERMO') + '</td>' +
            vc(p, 'bat') + vc(p, 'ub') + vc(p, 'svc') + vc(p, 'dash') +
            '<td>' + esc(p.profile || 'n/d') + (p.ram ? ' (' + esc(p.ram) + ' GB)' : '') + '</td></tr>';
     });
     return s + '</tbody></table></div>';
   }
 
+  function wowTable(d) {
+    var pcs = d.pcs || [], n = d.days.length, minFi = 99;
+    var rows = pcs.map(function (p) { var f = firstDay(p); if (f < minFi) { minFi = f; } return { name: p.pc, w: wowOf(p.qd, p.bd, f <= n - 15) }; });
+    rows.unshift({ name: 'Tutta la flotta', w: wowOf(d.day.q, d.day.blk, minFi <= n - 15), tot: true });
+    var s = '<div class="tw"><table><thead><tr><th></th><th>Query ultimi 7 g</th><th>7 g precedenti</th><th>Variazione</th><th>% blocchi ultimi 7 g</th><th>% blocchi precedenti</th><th>Differenza</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      var w = r.w, cls = r.tot ? ' class="tot"' : '';
+      if (!w.valid) { s += '<tr' + cls + '><td>' + esc(r.name) + '</td><td class="num">' + fmt(w.cq) + '</td><td colspan="5" class="dim">dati insufficienti per il confronto (servono 14 giorni completi)</td></tr>'; return; }
+      var big = Math.abs(w.dq) >= WOW_ALERT;
+      s += '<tr' + cls + '><td>' + esc(r.name) + '</td><td class="num">' + fmt(w.cq) + '</td><td class="num">' + fmt(w.pq) + '</td>' +
+           '<td class="num ' + (big ? 'mid' : '') + '">' + sgn1(w.dq) + '%</td><td class="num">' + pct1(w.cp) + '</td><td class="num">' + pct1(w.pp) + '</td>' +
+           '<td class="num ' + (Math.abs(w.cp - w.pp) >= 5 ? 'mid' : '') + '">' + sgn1(w.cp - w.pp) + ' pt</td></tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
+  function buildNotes(d, ref) {
+    var pcs = d.pcs || [], n = d.days.length, notes = [], t = d.tot || { q: 0, blk: 0 };
+    pcs.forEach(function (p) {
+      if (p.silent) { notes.push({ s: 'bad', tag: 'SILENZIOSO', t: p.pc + ': nessun report da ' + ago(p.min) + '.' }); }
+      if (!p.engine && !p.silent) { notes.push({ s: 'bad', tag: 'MOTORE', t: p.pc + ': nell\'ultimo report il motore Unbound risultava fermo.' }); }
+      if (!p.ipv4 && !p.silent) { notes.push({ s: 'mid', tag: 'RETE', t: p.pc + ': nell\'ultimo report la connettivita\' IPv4 risultava assente.' }); }
+      var qo = t.q - p.q, bo = t.blk - p.blk;
+      if (pcs.length >= 2 && p.q >= MIN_Q && qo >= MIN_Q) {
+        var df = pct(p.blk, p.q) - pct(bo, qo);
+        if (Math.abs(df) >= BLK_DIFF_ALERT) { notes.push({ s: 'mid', tag: 'BLOCCHI', t: p.pc + ': blocca il ' + pct1(pct(p.blk, p.q)) + ' delle query, contro il ' + pct1(pct(bo, qo)) + ' degli altri PC (' + sgn1(df) + ' punti).' }); }
+      }
+      var os = offShare(p);
+      if (os !== null && p.q >= MIN_Q && os >= OFF_ALERT) { notes.push({ s: 'mid', tag: 'FUORI ORARIO', t: p.pc + ': il ' + pct1(os) + ' delle query avviene fuori dalla fascia lavorativa (lun-ven 08-20 e fine settimana).' }); }
+      var f = firstDay(p), w = wowOf(p.qd, p.bd, f <= n - 15);
+      if (w.valid && Math.abs(w.dq) >= WOW_ALERT) { notes.push({ s: 'mid', tag: 'TRAFFICO', t: p.pc + ': query degli ultimi 7 giorni ' + sgn1(w.dq) + '% rispetto ai 7 precedenti (' + fmt(w.cq) + ' contro ' + fmt(w.pq) + ').' }); }
+      var miss = 0;
+      for (var i = n - 14; i <= n - 2; i++) { if (i >= f && dow(d.days[i]) < 5 && !p.rd[i]) { miss++; } }
+      if (miss >= MISS_DAYS_ALERT) { notes.push({ s: 'mid', tag: 'ASSENZE', t: p.pc + ': nessun report in ' + miss + ' giorni feriali degli ultimi 14.' }); }
+      ['bat', 'ub', 'svc', 'dash'].forEach(function (k) {
+        var v = (p.ver || {})[k];
+        if (v && ref[k] && v !== ref[k]) { notes.push({ s: 'info', tag: 'VERSIONE', t: p.pc + ': ' + { bat: 'BAT', ub: 'Unbound', svc: 'service.conf', dash: 'Dashboard' }[k] + ' alla versione ' + v + ' mentre la maggioranza dei PC ha ' + ref[k] + '.' }); }
+      });
+    });
+    return notes;
+  }
+
+  function notesHtml(notes) {
+    if (!notes.length) { return '<ul class="notes"><li><span class="tag ok">TUTTO OK</span><span>Nessuna segnalazione: tutti i PC riportano e i valori sono nella norma.</span></li></ul>'; }
+    var order = { bad: 0, mid: 1, info: 2 };
+    notes.sort(function (a, b) { return order[a.s] - order[b.s]; });
+    var cls = { bad: 'bad', mid: 'mid', info: 'dim' };
+    return '<ul class="notes">' + notes.map(function (x) { return '<li><span class="tag ' + cls[x.s] + '">' + esc(x.tag) + '</span><span>' + esc(x.t) + '</span></li>'; }).join('') + '</ul>';
+  }
+
   function render(d, age) {
+    lastData = d;
     var pcs = d.pcs || [], now = Date.now(), silent = 0;
     pcs.forEach(function (p) { p.min = (now - Date.parse(p.last)) / 60000; p.silent = !(p.min <= SILENT_MIN); if (p.silent) { silent++; } });
+    var ref = { bat: mode(pcs.map(function (p) { return (p.ver || {}).bat; })), ub: mode(pcs.map(function (p) { return (p.ver || {}).ub; })),
+                svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
     var t = d.tot || { q: 0, cache: 0, blk: 0, rep: 0 };
+    var notes = buildNotes(d, ref);
+    var nImp = notes.filter(function (x) { return x.s !== 'info'; }).length;
     var s = '<div class="kpis">' +
       '<div class="kpi"><div class="l">Query totali</div><div class="v">' + short(t.q) + '</div><div class="d">' + fmt(t.q) + ' in 30 giorni</div></div>' +
       '<div class="kpi"><div class="l">Bloccate</div><div class="v">' + pct1(pct(t.blk, t.q)) + '</div><div class="d">' + fmt(t.blk) + ' query</div></div>' +
       '<div class="kpi"><div class="l">Cache hit</div><div class="v">' + pct1(pct(t.cache, t.q)) + '</div><div class="d">' + fmt(t.cache) + ' risposte dalla cache</div></div>' +
       '<div class="kpi"><div class="l">PC che riportano</div><div class="v">' + (pcs.length - silent) + ' su ' + pcs.length + '</div><div class="d">' + (silent ? silent + ' silenzioso/i' : 'nessun silenzioso') + '</div></div>' +
-      '<div class="kpi"><div class="l">Report ricevuti</div><div class="v">' + fmt(t.rep) + '</div><div class="d">in 30 giorni</div></div></div>';
+      '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + '</div></div></div>';
+    s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(notes) + '</div>';
     s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
-    s += '<div class="card"><div class="hd"><span>PC</span><span class="note">versioni in giallo = diverse dalla maggioranza</span></div>' + table(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Percentuale di query bloccate per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + chartPct(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>PC</span><span class="note">versioni in giallo = diverse dalla maggioranza</span></div>' + table(d, ref) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Settimana su settimana</span><span class="note">ultimi 7 giorni completi (oggi escluso) contro i 7 precedenti</span></div>' + wowTable(d) + '</div>';
+    var opts = '<option value="*">Tutta la flotta</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
+    s += '<div class="card"><div class="hd"><span>Quando lavorano i PC</span><span><select id="selPc">' + opts + '</select></span></div><div id="hwBox">' + hourMap(d) + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Blocchi per lista RPZ</span><span class="note">somma di tutti i PC, 30 giorni</span></div>' + chartLists(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Bloccate per PC e giorno</span><span class="note">cella tratteggiata = nessun report</span></div>' + heatmap(d) + '</div>';
     $('app').innerHTML = s;
+    var sel = $('selPc');
+    if (sel) {
+      var ok = false; pcs.forEach(function (p) { if (p.pc === selPc) { ok = true; } });
+      if (!ok) { selPc = '*'; }
+      sel.value = selPc;
+      sel.addEventListener('change', function () { selPc = sel.value; $('hwBox').innerHTML = hourMap(lastData); });
+    }
     var g = new Date();
     $('status').textContent = 'Aggiornato alle ' + g.toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)';
   }
