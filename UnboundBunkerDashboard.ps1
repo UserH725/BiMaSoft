@@ -8652,6 +8652,7 @@ $HtmlPage = @'
   <a href="/" id="btnGoLight" class="btn-action btn-blue" style="text-decoration:none; color:inherit;" title="Torna alla versione Light con i due indicatori">
     &#8592; Versione Light
   </a>
+  <a href="/fleet" class="btn-action btn-blue" style="text-decoration:none; color:inherit;" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
   <button id="btnRestart" onclick="confirmRestart()" class="btn-action btn-amber" title="Riavvia la Dashboard ed esegui la verifica della porta">
     &#128260; Riavvia Dashboard
   </button>
@@ -11504,6 +11505,347 @@ function Start-BackgroundCollector {
     Write-DashLog "Runspace di raccolta dati in background avviato (thread separato dal server HTTP)."
 }
 
+# === FLOTTA PC (dashboard multi-PC, sola AGGIUNTA) ===
+# Pagina /fleet + rotta /api/fleet: riepilogo degli ultimi 30 giorni di tutti i PC, letto dal proxy
+# Google Apps Script "flotta" (azione summary) con lo stesso secret del file unbound_telegram_secret.key.
+# Il browser non vede mai il secret. La richiesta HTTPS gira in un runspace separato (BeginInvoke):
+# il listener non si blocca mai e risponde subito con la cache oppure con {"pending":true}.
+$script:FleetUrl = 'https://script.google.com/macros/s/AKfycbw7GtIp0JetbfHXgBJklPKxrH5hwgnowr5B5j5bzPSJGVM6sRcjz-J3bss7JdEVoY2T/exec'
+$script:FleetState = @{ Json = $null; Ts = [datetime]::MinValue; Ps = $null; Handle = $null; Started = [datetime]::MinValue; LastTry = [datetime]::MinValue; Err = '' }
+
+$HtmlFleet = @'
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNBOUND BUNKER - FLOTTA PC (ultimi 30 giorni)</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #06090d; --panel: #0d1219; --panel-2: #111720;
+    --border: rgba(255,255,255,0.07); --border-strong: rgba(255,255,255,0.16);
+    --text: #dbe5ee; --dim: #8497ab;
+    --green: #3ddc84; --red: #ff5c5c; --amber: #ffb300; --accent: #4fb3ff;
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Consolas", "Cascadia Mono", "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px 22px 40px; color: var(--text); font-family: var(--font-ui); font-size: 14px;
+         background: radial-gradient(1200px 600px at 15% -10%, rgba(79,179,255,0.06), transparent 60%), var(--bg); }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--dim); font-size: 12px; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .nav a, .nav button { display: inline-block; text-decoration: none; color: var(--text); background: var(--panel-2); border: 1px solid var(--border-strong);
+         border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; font-family: inherit; margin-left: 6px; }
+  .nav a:hover, .nav button:hover { border-color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .kpi .l { color: var(--dim); font-size: 12px; }
+  .kpi .v { font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .kpi .d { color: var(--dim); font-size: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+  .hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 10px; }
+  .hd .note { font-weight: 400; color: var(--dim); font-size: 12px; }
+  .lg { display: flex; gap: 14px; font-weight: 400; font-size: 12px; color: var(--dim); }
+  .lg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; border: 1px solid var(--border-strong); background: var(--panel-2); }
+  .banner.warn { border-color: var(--amber); color: var(--amber); }
+  .banner.err { border-color: var(--red); color: var(--red); }
+  .rowbar { display: grid; grid-template-columns: 150px 1fr 150px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .rowbar .tr { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
+  .rowbar .fi { background: var(--accent); height: 100%; border-radius: 4px; }
+  .rowbar .val { color: var(--dim); text-align: right; font-family: var(--font-mono); font-size: 12px; }
+  .hm { display: grid; gap: 3px; align-items: center; font-size: 12px; }
+  .hm .nm { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm .c { height: 18px; border-radius: 2px; }
+  .hm .c.none { border: 1px dashed var(--border-strong); }
+  .hmx { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 6px; }
+  .tw { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td.num { text-align: right; font-family: var(--font-mono); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .ok { color: var(--green); } .bad { color: var(--red); } .mid { color: var(--amber); }
+  .ver { font-family: var(--font-mono); font-size: 12px; }
+  .ver.diff { color: var(--amber); }
+  .foot { color: var(--dim); font-size: 12px; margin-top: 14px; }
+  svg text { fill: #8497ab; font-family: var(--font-ui); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div>
+    <h1>&#128737; UNBOUND BUNKER - FLOTTA PC</h1>
+    <div class="sub" id="status">Caricamento...</div>
+  </div>
+  <div class="nav">
+    <a href="/pro">&#8592; Dashboard Pro</a>
+    <a href="/">Versione Light</a>
+    <button id="btnReload" type="button">&#128260; Aggiorna</button>
+  </div>
+</div>
+<div id="banner"></div>
+<div id="app"></div>
+<div class="foot">Un report arriva ogni 2 ore da ciascun PC. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Giorni calcolati sul fuso Europe/Rome.</div>
+
+<script>
+(function () {
+  var SILENT_MIN = 180;
+  var timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+  var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
+  function fmt(n) { return Number(n || 0).toLocaleString('it-IT'); }
+  function pct(a, b) { return b > 0 ? (a / b * 100) : 0; }
+  function pct1(v) { return v.toFixed(1).replace('.', ',') + '%'; }
+  function short(v) {
+    if (v >= 1e6) { return (v / 1e6).toFixed(1).replace('.', ',') + ' mln'; }
+    if (v >= 1e3) { return Math.round(v / 1e3) + 'k'; }
+    return String(Math.round(v));
+  }
+  function ago(min) {
+    if (!(min >= 0)) { return 'n/d'; }
+    if (min < 60) { return Math.round(min) + ' min'; }
+    var h = Math.floor(min / 60), m = Math.round(min % 60);
+    if (h < 48) { return h + ' h' + (m ? ' ' + m + ' min' : ''); }
+    return Math.floor(h / 24) + ' g';
+  }
+  function dm(s) { return s.substr(8, 2) + '/' + s.substr(5, 2); }
+  function niceMax(v) {
+    if (v <= 0) { return 1; }
+    var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+    var f = v / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  }
+  function mode(arr) {
+    var c = {}, best = '', bn = 0;
+    arr.forEach(function (v) { if (!v) { return; } c[v] = (c[v] || 0) + 1; if (c[v] > bn) { bn = c[v]; best = v; } });
+    return best;
+  }
+  function setBanner(txt, cls) { $('banner').innerHTML = txt ? '<div class="banner ' + (cls || '') + '">' + esc(txt) + '</div>' : ''; }
+
+  function chartDaily(d) {
+    var W = 900, H = 230, L = 48, R = 8, T = 10, B = 26, n = d.days.length;
+    var mx = niceMax(Math.max.apply(null, d.day.q.concat([1])));
+    var bw = (W - L - R) / n, bar = bw * 0.68, ih = H - T - B, s = '';
+    s += '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Query al giorno consentite e bloccate">';
+    for (var g = 0; g <= 4; g++) {
+      var y = T + ih - ih * g / 4;
+      s += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="rgba(255,255,255,0.08)" />';
+      s += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + short(mx * g / 4) + '</text>';
+    }
+    for (var i = 0; i < n; i++) {
+      var q = d.day.q[i], b = Math.min(d.day.blk[i], q), a = Math.max(0, q - b);
+      var x = L + i * bw + (bw - bar) / 2;
+      var ha = ih * a / mx, hb = ih * b / mx;
+      var tip = dm(d.days[i]) + ': ' + fmt(q) + ' query, ' + fmt(b) + ' bloccate';
+      s += '<g><title>' + esc(tip) + '</title>';
+      s += '<rect x="' + x + '" y="' + (T + ih - ha) + '" width="' + bar + '" height="' + ha + '" fill="#3ddc84" rx="2" />';
+      s += '<rect x="' + x + '" y="' + (T + ih - ha - hb) + '" width="' + bar + '" height="' + hb + '" fill="#ff5c5c" rx="2" /></g>';
+      if (i % 5 === 0 || i === n - 1) {
+        s += '<text x="' + (x + bar / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + dm(d.days[i]) + '</text>';
+      }
+    }
+    return s + '</svg>';
+  }
+
+  function chartLists(d) {
+    var names = { proplus: 'HaGeZi Pro Plus', tif: 'HaGeZi TIF', tifips: 'HaGeZi TIF-IPS', spam: 'Spamhaus DROP', hoster: 'HaGeZi Hoster', urlhaus: 'URLhaus', threatfox: 'ThreatFox' };
+    var rows = [], tot = 0, k;
+    for (k in names) { var v = Number((d.lists || {})[k] || 0); rows.push({ n: names[k], v: v }); tot += v; }
+    rows.sort(function (a, b) { return b.v - a.v; });
+    var mx = rows.length ? Math.max(rows[0].v, 1) : 1, s = '';
+    rows.forEach(function (r) {
+      s += '<div class="rowbar"><span>' + esc(r.n) + '</span><div class="tr"><div class="fi" style="width:' + (r.v / mx * 100).toFixed(1) + '%"></div></div>' +
+           '<span class="val">' + fmt(r.v) + ' (' + pct1(pct(r.v, tot)) + ')</span></div>';
+    });
+    return s;
+  }
+
+  function heatmap(d) {
+    var pcs = d.pcs || [], n = d.days.length, mx = 1, s = '';
+    pcs.forEach(function (p) { p.bd.forEach(function (v) { if (v > mx) { mx = v; } }); });
+    s += '<div class="hm" style="grid-template-columns:150px repeat(' + n + ', minmax(0,1fr))">';
+    pcs.forEach(function (p) {
+      s += '<span class="nm" title="' + esc(p.pc) + '">' + esc(p.pc) + '</span>';
+      for (var i = 0; i < n; i++) {
+        if (!p.rd[i]) { s += '<span class="c none" title="' + esc(p.pc + ' ' + dm(d.days[i]) + ': nessun report') + '"></span>'; }
+        else {
+          var a = 0.12 + 0.88 * (p.bd[i] / mx);
+          s += '<span class="c" style="background:rgba(79,179,255,' + a.toFixed(2) + ')" title="' +
+               esc(p.pc + ' ' + dm(d.days[i]) + ': ' + fmt(p.bd[i]) + ' bloccate su ' + fmt(p.qd[i]) + ' query, ' + p.rd[i] + ' report') + '"></span>';
+        }
+      }
+    });
+    s += '</div><div class="hmx"><span>' + dm(d.days[0]) + '</span><span>' + dm(d.days[n - 1]) + '</span></div>';
+    return s;
+  }
+
+  function flag(v, okTxt, badTxt) {
+    return v ? '<span class="ok">' + okTxt + '</span>' : '<span class="bad">' + badTxt + '</span>';
+  }
+
+  function table(d) {
+    var pcs = d.pcs || [];
+    var ref = { bat: mode(pcs.map(function (p) { return (p.ver || {}).bat; })), ub: mode(pcs.map(function (p) { return (p.ver || {}).ub; })),
+                svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
+    function vc(p, k) {
+      var v = (p.ver || {})[k] || 'n/d', diff = (ref[k] && v !== ref[k]);
+      return '<td class="ver' + (diff ? ' diff' : '') + '"' + (diff ? ' title="diversa dalla maggioranza dei PC (' + esc(ref[k]) + ')"' : '') + '>' + esc(v) + '</td>';
+    }
+    var s = '<div class="tw"><table><thead><tr><th>Stato</th><th>PC</th><th>Query 30 g</th><th>Bloccate 30 g</th><th>Ultimo report</th><th>Rete</th>' +
+            '<th>BAT</th><th>Unbound</th><th>Servizio</th><th>Dashboard</th><th>Profilo</th></tr></thead><tbody>';
+    pcs.forEach(function (p) {
+      var st = p.silent ? '<span class="bad"><span class="dot" style="background:#ff5c5c"></span>SILENZIOSO da ' + ago(p.min) + '</span>'
+                        : '<span class="ok"><span class="dot" style="background:#3ddc84"></span>attivo</span>';
+      s += '<tr><td>' + st + '</td><td>' + esc(p.pc) + '</td><td class="num">' + fmt(p.q) + '</td><td class="num">' + fmt(p.blk) + ' (' + pct1(pct(p.blk, p.q)) + ')</td>' +
+           '<td>' + ago(p.min) + ' fa</td><td>' + flag(p.ipv4, 'IPv4 OK', 'IPv4 assente') + ' &middot; ' + flag(p.ipv6, 'IPv6 OK', 'IPv6 assente') + ' &middot; ' + flag(p.engine, 'motore OK', 'motore FERMO') + '</td>' +
+           vc(p, 'bat') + vc(p, 'ub') + vc(p, 'svc') + vc(p, 'dash') +
+           '<td>' + esc(p.profile || 'n/d') + (p.ram ? ' (' + esc(p.ram) + ' GB)' : '') + '</td></tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
+  function render(d, age) {
+    var pcs = d.pcs || [], now = Date.now(), silent = 0;
+    pcs.forEach(function (p) { p.min = (now - Date.parse(p.last)) / 60000; p.silent = !(p.min <= SILENT_MIN); if (p.silent) { silent++; } });
+    var t = d.tot || { q: 0, cache: 0, blk: 0, rep: 0 };
+    var s = '<div class="kpis">' +
+      '<div class="kpi"><div class="l">Query totali</div><div class="v">' + short(t.q) + '</div><div class="d">' + fmt(t.q) + ' in 30 giorni</div></div>' +
+      '<div class="kpi"><div class="l">Bloccate</div><div class="v">' + pct1(pct(t.blk, t.q)) + '</div><div class="d">' + fmt(t.blk) + ' query</div></div>' +
+      '<div class="kpi"><div class="l">Cache hit</div><div class="v">' + pct1(pct(t.cache, t.q)) + '</div><div class="d">' + fmt(t.cache) + ' risposte dalla cache</div></div>' +
+      '<div class="kpi"><div class="l">PC che riportano</div><div class="v">' + (pcs.length - silent) + ' su ' + pcs.length + '</div><div class="d">' + (silent ? silent + ' silenzioso/i' : 'nessun silenzioso') + '</div></div>' +
+      '<div class="kpi"><div class="l">Report ricevuti</div><div class="v">' + fmt(t.rep) + '</div><div class="d">in 30 giorni</div></div></div>';
+    s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>PC</span><span class="note">versioni in giallo = diverse dalla maggioranza</span></div>' + table(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Blocchi per lista RPZ</span><span class="note">somma di tutti i PC, 30 giorni</span></div>' + chartLists(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Bloccate per PC e giorno</span><span class="note">cella tratteggiata = nessun report</span></div>' + heatmap(d) + '</div>';
+    $('app').innerHTML = s;
+    var g = new Date();
+    $('status').textContent = 'Aggiornato alle ' + g.toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)';
+  }
+
+  function schedule(ms) { if (timer) { clearTimeout(timer); } timer = setTimeout(load, ms); }
+
+  function load() {
+    fetch('/api/fleet', { cache: 'no-store', headers: { 'X-Bunker-Fleet': '1' } }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.data && j.data.ok) {
+        render(j.data, j.age || 0);
+        setBanner(j.err ? 'Ultimo aggiornamento dal proxy non riuscito (' + j.err + '): mostro l\'ultimo riepilogo disponibile.' : '', 'warn');
+        schedule(30000);
+      } else if (j && j.data && !j.data.ok) {
+        setBanner('Il proxy flotta ha risposto con un errore: ' + (j.data.err || 'sconosciuto'), 'err');
+        schedule(30000);
+      } else if (j && j.err === 'nokey') {
+        $('status').textContent = 'Nessun dato';
+        setBanner('File chiave non trovato o non valido: serve unbound_telegram_secret.key nella cartella Unbound di questo PC.', 'err');
+        schedule(30000);
+      } else if (j && j.pending) {
+        $('status').textContent = 'Recupero dei dati dal proxy flotta...';
+        setBanner('', '');
+        schedule(2000);
+      } else {
+        $('status').textContent = 'Nessun dato';
+        setBanner('Dati non disponibili' + (j && j.err ? ': ' + j.err : '') + '. Riprovo tra poco.', 'warn');
+        schedule(10000);
+      }
+    }).catch(function () {
+      setBanner('Dashboard locale non raggiungibile. Riprovo tra poco.', 'err');
+      schedule(5000);
+    });
+  }
+
+  $('btnReload').addEventListener('click', function () { load(); });
+  load();
+})();
+</script>
+</body>
+</html>
+'@
+
+function Get-FleetSecret {
+    try {
+        $kf = Join-Path $UbDir 'unbound_telegram_secret.key'
+        if (-not [System.IO.File]::Exists($kf)) { return '' }
+        $s = [System.IO.File]::ReadAllText($kf).Trim().Trim([char]0xFEFF)
+        if ($s -match '^[A-Za-z0-9]{8,128}$') { return $s }
+    } catch {}
+    return ''
+}
+
+function Get-FleetResponseJson {
+    $st = $script:FleetState
+    $now = Get-Date
+
+    # 1) Raccoglie un recupero concluso (o scarta uno bloccato da troppo tempo)
+    if ($null -ne $st.Handle) {
+        if ($st.Handle.IsCompleted) {
+            try {
+                $res = $st.Ps.EndInvoke($st.Handle)
+                $txt = [string](@($res)[0])
+                if (($txt -match '^\s*\{') -and ($txt -match '"ok"\s*:\s*true')) {
+                    $st.Json = $txt.Trim(); $st.Ts = Get-Date; $st.Err = ''
+                } else {
+                    $st.Err = 'risposta non valida dal proxy flotta'
+                    if ($txt -match '"err"\s*:\s*"([^"]{1,80})"') { $st.Err = $matches[1] }
+                }
+            } catch { $st.Err = 'errore lettura risposta' }
+            try { $st.Ps.Dispose() } catch {}
+            $st.Ps = $null; $st.Handle = $null
+        } elseif (($now - $st.Started).TotalSeconds -gt 45) {
+            try { [void]$st.Ps.BeginStop($null, $null) } catch {}
+            $st.Ps = $null; $st.Handle = $null; $st.Err = 'timeout proxy flotta'
+        }
+    }
+
+    # 2) Avvia un nuovo recupero se la cache ha piu' di 60 secondi (dopo un errore attende 20 secondi)
+    $age = 1000000000.0
+    if ($st.Json) { $age = ($now - $st.Ts).TotalSeconds }
+    $wait = 0
+    if ($st.Err) { $wait = 20 }
+    if (($null -eq $st.Handle) -and ($age -gt 60) -and (($now - $st.LastTry).TotalSeconds -gt $wait)) {
+        $secret = Get-FleetSecret
+        if (-not $secret) {
+            $st.Err = 'nokey'
+        } else {
+            try {
+                $st.LastTry = $now
+                $ps = [powershell]::Create()
+                [void]$ps.AddScript({
+                    param($u, $s)
+                    $ErrorActionPreference = 'Stop'
+                    try {
+                        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+                        $b = [Text.Encoding]::UTF8.GetBytes((@{ secret = $s; action = 'summary' } | ConvertTo-Json -Compress))
+                        $r = Invoke-WebRequest -Uri $u -Method Post -ContentType 'application/json; charset=utf-8' -Body $b -UseBasicParsing -TimeoutSec 25
+                        [string]$r.Content
+                    } catch {
+                        '{"ok":false,"err":"' + (($_.Exception.Message -replace '[^A-Za-z0-9 .:/_-]', '').Trim()) + '"}'
+                    }
+                }).AddArgument($script:FleetUrl).AddArgument($secret)
+                $st.Ps = $ps
+                $st.Started = $now
+                $st.Handle = $ps.BeginInvoke()
+            } catch {
+                $st.Err = 'avvio recupero fallito'
+                Write-DashLog "Flotta: avvio recupero fallito: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    # 3) Risposta immediata al browser: cache (anche se vecchia) oppure pending / errore
+    $errEsc = ([string]$st.Err) -replace '[^A-Za-z0-9 .:/_-]', ''
+    if ($st.Json) {
+        $ageNow = [int](($now - $st.Ts).TotalSeconds)
+        return ('{"age":' + $ageNow + ',"err":"' + $errEsc + '","data":' + $st.Json + '}')
+    }
+    $pending = 'false'
+    if (($null -ne $st.Handle) -or (-not $st.Err)) { $pending = 'true' }
+    return ('{"pending":' + $pending + ',"err":"' + $errEsc + '"}')
+}
+
 # === FIX5 HTTP LIFECYCLE SAFE ===
 function Close-HttpResponseSafe {
     param(
@@ -12305,6 +12647,37 @@ try {
                     Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$restartCmd`"" -WindowStyle Hidden
                     break
                 }
+            } elseif ($request.Url.AbsolutePath -eq "/api/fleet" -and $request.HttpMethod -eq "GET") {
+                # Riepilogo flotta (solo lettura). Difese come le altre rotte: header custom (blocca le
+                # richieste cross-site) e controllo Host/Origin (anti DNS-rebinding). Non blocca mai il listener.
+                $flStatus = 403
+                $flBody   = '{"ok":false}'
+                try {
+                    $hdrOk  = ([string]$request.Headers["X-Bunker-Fleet"] -eq "1")
+                    $hostOk = (@("127.0.0.1:$Port", "localhost:$Port") -contains [string]$request.UserHostName)
+                    $origHdr = [string]$request.Headers["Origin"]
+                    $origOk = ([string]::IsNullOrEmpty($origHdr) -or (@("http://127.0.0.1:$Port", "http://localhost:$Port") -contains $origHdr))
+                    if ($hdrOk -and $hostOk -and $origOk) {
+                        $flBody   = Get-FleetResponseJson
+                        $flStatus = 200
+                    }
+                } catch {
+                    $flStatus = 500
+                    $flBody   = '{"ok":false}'
+                    Write-DashLog "Errore in /api/fleet: $($_.Exception.Message)"
+                }
+                $buffer = [System.Text.Encoding]::UTF8.GetBytes($flBody)
+                $response.ContentType = "application/json; charset=utf-8"
+                $response.Headers.Add("Cache-Control", "no-store")
+                $response.StatusCode = $flStatus
+                $response.ContentLength64 = $buffer.Length
+                Write-HttpResponseSafe $response $buffer
+            } elseif ($request.Url.AbsolutePath -eq "/fleet" -or $request.Url.AbsolutePath -eq "/fleet/") {
+                $buffer = [System.Text.Encoding]::UTF8.GetBytes($HtmlFleet)
+                $response.ContentType = "text/html; charset=utf-8"
+                $response.Headers.Add("Cache-Control", "no-store")
+                $response.ContentLength64 = $buffer.Length
+                Write-HttpResponseSafe $response $buffer
             } elseif ($request.Url.AbsolutePath -eq "/pro" -or $request.Url.AbsolutePath -eq "/pro/") {
                 if (Test-WantsShell $request) {
                     $buffer = [System.Text.Encoding]::UTF8.GetBytes($HtmlShell)
