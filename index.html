@@ -654,7 +654,7 @@
   .sb.l.l0 { left: 0; z-index: 11; }
 
   /* ===== Riquadro "brano in onda" al centro dello schermo, a ogni cambio brano ===== */
-  #songPop { position: fixed; left: 50%; top: 50%; z-index: 55; width: min(86vw, 460px); padding: 18px 22px 20px; border-radius: 18px; text-align: center; pointer-events: none;
+  #songPop { position: fixed; left: 50%; top: 50%; z-index: 300; width: min(86vw, 460px); padding: 18px 22px 20px; border-radius: 18px; text-align: center; pointer-events: none;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
     background: rgba(8,8,14,.78); border: 1px solid rgba(255,255,255,.22); box-shadow: 0 10px 44px rgba(0,0,0,.7), 0 0 0 1px rgba(0,0,0,.4);
     -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2);
@@ -1567,12 +1567,15 @@ window.hdrGeo = function () {
   function songReset() { song = ''; songAt = 0; pendSong = null; emptySince = 0; clearTimeout(pendT); pendT = null; if (SB) { SB.seen = false; songStarted(''); } }
   function applySong(s) { pendSong = null; if (s === song) return; song = s; songAt = Date.now(); songStarted(s); updateNow(); setMedia(); if (s) songPopShow(s); }
   /* riquadro centrale a ogni cambio brano: logo / nome radio / artista - brano (3 righe centrate), sparisce da solo dopo qualche secondo */
-  var songPopEl = document.getElementById('songPop'), songPopT = null, SONGPOP_MS = 5000, songPopY = null, songPopX = 0, songPopUser = false;
+  var songPopEl = document.getElementById('songPop'), songPopT = null, songPopRepT = null, SONGPOP_MS = 5000, SONGPOP_REPEAT_MS = 30000, songPopY = null, songPopX = 0, songPopUser = false;
   ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (ev) { window.addEventListener(ev, function () { if (songPopY !== null) songPopUser = true; }, { passive: true }); });
   function songPopShow(s) {
-    if (!songPopEl || typeof ovOpen !== 'undefined' && ovOpen || typeof tvOpen !== 'undefined' && tvOpen) return;
+    if (!songPopEl) return;
     var name = cur >= 0 && STATIONS[cur] ? STATIONS[cur].name : '';
     if (!name || !s) return;
+    /* si ripresenta ogni 30 secondi (dall'ultima comparsa) finché la radio suona e il brano è noto */
+    clearTimeout(songPopRepT);
+    songPopRepT = setTimeout(function () { songPopRepT = null; if (wantPlay && song) songPopShow(song); }, SONGPOP_REPEAT_MS);
     setLg(document.getElementById('songPopLg'), name);
     document.getElementById('songPopRad').textContent = name;
     document.getElementById('songPopSong').textContent = s;
@@ -1586,7 +1589,7 @@ window.hdrGeo = function () {
       songPopY = null;
     }, SONGPOP_MS);
   }
-  function songPopHide() { if (songPopEl) { clearTimeout(songPopT); songPopEl.classList.remove('show'); songPopY = null; } }
+  function songPopHide() { clearTimeout(songPopRepT); songPopRepT = null; if (songPopEl) { clearTimeout(songPopT); songPopEl.classList.remove('show'); songPopY = null; } }
   function setSong(s) {
     s = (s === null || s === undefined) ? '' : String(s);
     if (!s) {
@@ -4014,7 +4017,7 @@ window.hdrGeo = function () {
       var t = ts / 1000, dt = Math.min(0.1, t - lastT);
       lastD = ts; lastT = t; if (dt <= 0) return;
       if ((discoOn || relaxOn) && stopped()) { discoOn = false; relaxOn = false; }
-      var play = document.body.classList.contains('is-playing'), wantD = discoOn && play, want = (discoOn || relaxOn) && play;
+      var play = !stopped(), wantD = discoOn && play, want = (discoOn || relaxOn) && play;   /* basta che la radio sia avviata (tasto in pausa): il tocco funziona anche durante connessione/buffer */
       document.body.classList.toggle('disco-on', wantD);
       document.body.classList.toggle('ball-on', want);
       if (wantD) discoInfoUpd();
@@ -4775,7 +4778,7 @@ window.hdrGeo = function () {
    occasionalmente e comunque almeno ogni 30 secondi. Aggiungendo ?xmas all'indirizzo l'effetto si vede anche fuori stagione. */
 (function () {
   var force = /[?&]xmas/.test(location.search);
-  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches && !force;
+  var reduce = false;   /* la neve cade sempre: i browser delle auto spesso segnalano "riduci animazioni" e la fermavano */
   var EF = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
   var cv = document.createElement('canvas'), cx = cv.getContext('2d');
   cv.id = 'xmas'; cv.setAttribute('aria-hidden', 'true'); document.body.appendChild(cv);
@@ -4887,7 +4890,7 @@ window.hdrGeo = function () {
   function loop(ts) {
     raf = requestAnimationFrame(loop);
     if (ts - lastDraw < 30) return;
-    var dt = lastDraw ? Math.min(0.1, (ts - lastDraw) / 1000) : 0.033, i;
+    var dt = lastDraw ? Math.min(0.5, (ts - lastDraw) / 1000) : 0.033, i;   /* tempo reale: se il dispositivo è lento i fiocchi non rallentano */
     lastDraw = ts; clock += dt;
     cx.clearRect(0, 0, W, H);
     drawFlakes(dt, clock);
