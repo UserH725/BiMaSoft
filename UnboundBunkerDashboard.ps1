@@ -11613,6 +11613,16 @@ $HtmlFleet = @'
   var LAT_FACTOR = 1.5, LAT_MIN_DIFF = 30;   // latenza: oltre 1,5 volte gli altri PC e almeno 30 ms in piu'
   var PTR_ALERT = 15;          // % di query PTR (possibile scansione di rete) oltre la quale segnalare
   var UNW_ALERT = 100;         // risposte non richieste in 30 giorni oltre le quali segnalare
+  var DISK_ALERT = 10;         // % libero su C: sotto cui segnalare
+  var RD_ALERT = 10;           // % libero sul RAM disk R: sotto cui segnalare
+  var RAM_ALERT = 8;           // % di RAM libera sotto cui segnalare
+  var FS_DAYS = 7;             // giorni di uptime con Fast Startup attivo oltre cui segnalare
+  var RB_HOURS = 72;           // ore di riavvio Windows in sospeso oltre cui segnalare
+  var NTP_WARN = 1000, NTP_BAD = 10000;   // offset dell'orologio in ms
+  var LIST_AGE_GAP = 24, LIST_AGE_MIN = 36;   // ore: lista piu' vecchia di quella piu' recente della flotta
+  var LIST_SIZE_MIN = 90;      // % della dimensione degli altri PC sotto cui una lista e' sospetta (troncata)
+  var UP_SLOW_FACTOR = 3, UP_SLOW_MIN = 150;  // upstream molto piu' lento degli altri dello stesso PC (ms)
+  var UP_TO_ALERT = 20;        // timeout verso un upstream in 30 giorni oltre i quali segnalare
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
   var timer = null, lastData = null, selPc = '*';
   var $ = function (id) { return document.getElementById(id); };
@@ -11791,6 +11801,92 @@ $HtmlFleet = @'
     return s + '</tbody></table></div>';
   }
 
+  function median(a) {
+    if (!a.length) { return null; }
+    var b = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(b.length / 2);
+    return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+  }
+  function kbTxt(kb) { return kb >= 1024 ? (kb / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.round(kb) + ' KB'; }
+  function ageTxt(h) { return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' g'; }
+  function upDays(h) { if (!(h >= 0)) { return 'n/d'; } return h < 48 ? Math.round(h) + ' h' : Math.floor(h / 24) + ' g ' + Math.round(h % 24) + ' h'; }
+  var NO_E = '<div class="dim">Nessun PC ha ancora inviato lo stato dell\'ambiente: servono il BAT aggiornato (con UB_FLEET_ENV=1) e il proxy flotta versione 4.</div>';
+
+  function listRef(d) {   // per ogni lista, i valori (eta', dimensione) di tutti i PC che la riportano
+    var ref = {};
+    (d.pcs || []).forEach(function (p) {
+      var L = (p.e || {}).lists || {};
+      for (var k in L) { (ref[k] = ref[k] || []).push({ pc: p.pc, age: Number(L[k].age_h), kb: Number(L[k].kb) }); }
+    });
+    return ref;
+  }
+
+  function envTable(d) {
+    var pcs = (d.pcs || []).filter(function (p) { return p.e; });
+    if (!pcs.length) { return NO_E; }
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Disco C: libero</th><th>RAM disk R: libero</th><th>RAM libera</th><th>Memoria Unbound</th><th>Uptime PC</th><th>Fast Startup</th><th>Riavvio Windows</th><th>Orologio (NTP)</th></tr></thead><tbody>';
+    (d.pcs || []).forEach(function (p) {
+      if (!p.e) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="8" class="dim">nessun dato: BAT non ancora aggiornato su questo PC</td></tr>'; return; }
+      var e = p.e, m = p.em || {};
+      function has(v) { return v !== null && v !== undefined && !isNaN(Number(v)); }
+      var c = has(e.c_free_pct) ? '<span class="' + (e.c_free_pct <= DISK_ALERT ? 'mid' : '') + '" title="minimo in 30 giorni: ' + (has(m.cmin) ? m.cmin.toFixed(1).replace('.', ',') + '%' : 'n/d') + '">' + Number(e.c_free_gb).toFixed(0) + ' GB (' + pct1(Number(e.c_free_pct)) + ')</span>' : 'n/d';
+      var r = has(e.r_free_pct) ? '<span class="' + (e.r_free_pct <= RD_ALERT ? 'mid' : '') + '" title="minimo in 30 giorni: ' + (has(m.rmin) ? m.rmin.toFixed(1).replace('.', ',') + '%' : 'n/d') + '">' + fmt(e.r_free_mb) + ' MB su ' + fmt(e.r_size_mb) + ' (' + pct1(Number(e.r_free_pct)) + ')</span>' : 'n/d';
+      var ram = has(e.ram_free_pct) ? '<span class="' + (e.ram_free_pct <= RAM_ALERT ? 'mid' : '') + '" title="minimo in 30 giorni: ' + (has(m.ramin) ? m.ramin.toFixed(1).replace('.', ',') + '%' : 'n/d') + '">' + pct1(Number(e.ram_free_pct)) + '</span>' : 'n/d';
+      var ws = has(e.ub_ws_mb) ? fmt(e.ub_ws_mb) + ' MB' : 'n/d';
+      var fsOn = Number(e.fast_startup) === 1;
+      var fs = e.fast_startup === undefined || e.fast_startup === null ? 'n/d' : (fsOn ? '<span class="' + (e.pc_up_h >= FS_DAYS * 24 ? 'mid' : '') + '">attivo</span>' : 'disattivo');
+      var rb = p.rbh > 0 ? '<span class="' + (p.rbh >= RB_HOURS ? 'mid' : '') + '">in sospeso da ' + ageTxt(p.rbh) + '</span>' : (e.reboot_pending === undefined ? 'n/d' : 'no');
+      var ntp = has(e.ntp_off_ms) ? '<span class="' + (Math.abs(e.ntp_off_ms) >= NTP_WARN ? 'mid' : '') + '" title="scarto massimo in 30 giorni: ' + (has(m.ntpmax) ? Math.round(m.ntpmax) + ' ms' : 'n/d') + '">' + (e.ntp_off_ms > 0 ? '+' : '') + Math.round(e.ntp_off_ms) + ' ms</span>' : 'n/d';
+      s += '<tr><td>' + esc(p.pc) + '</td><td class="num">' + c + '</td><td class="num">' + r + '</td><td class="num">' + ram + '</td><td class="num">' + ws + '</td><td class="num">' + upDays(e.pc_up_h) + '</td><td>' + fs + '</td><td>' + rb + '</td><td class="num">' + ntp + '</td></tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
+  function listsTable(d) {
+    var LR = listRef(d), names = Object.keys(LR).sort();
+    if (!names.length) { return NO_E; }
+    var s = '<div class="tw"><table><thead><tr><th>PC</th>' + names.map(function (n) { return '<th>' + esc(n) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    (d.pcs || []).forEach(function (p) {
+      var L = (p.e || {}).lists;
+      if (!L) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="' + names.length + '" class="dim">nessun dato</td></tr>'; return; }
+      s += '<tr><td>' + esc(p.pc) + '</td>';
+      names.forEach(function (n) {
+        var x = L[n];
+        if (!x) { s += '<td class="num dim">-</td>'; return; }
+        var others = (LR[n] || []).filter(function (o) { return o.pc !== p.pc; });
+        var cls = '', tip = '';
+        if (others.length) {
+          var refKb = median(others.map(function (o) { return o.kb; })), minAge = Math.min.apply(null, others.map(function (o) { return o.age; }));
+          if (refKb > 0 && x.kb < refKb * LIST_SIZE_MIN / 100) { cls = 'bad'; tip = 'piu\' piccola degli altri PC (' + kbTxt(refKb) + '): possibile download troncato'; }
+          else if (n !== 'root-zone' && Number(x.age_h) - minAge >= LIST_AGE_GAP && Number(x.age_h) >= LIST_AGE_MIN) { cls = 'mid'; tip = 'ferma da piu\' tempo che sugli altri PC (' + ageTxt(minAge) + ')'; }
+        }
+        s += '<td class="num ' + cls + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + ageTxt(Number(x.age_h)) + ' &middot; ' + kbTxt(Number(x.kb)) + '</td>';
+      });
+      s += '</tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
+  function upsTable(d) {
+    var ips = {}, any = false;
+    (d.pcs || []).forEach(function (p) { for (var ip in (p.ua || {})) { ips[ip] = 1; any = true; } });
+    if (!any) { return '<div class="dim">Nessun dato sugli upstream: serve il BAT aggiornato (UB_FLEET_ENV=1) e il proxy flotta versione 4. Se i PC sono aggiornati, controlla che l\'output di "unbound-control dump_infra" abbia il formato atteso.</div>'; }
+    var names = Object.keys(ips).sort();
+    var s = '<div class="tw"><table><thead><tr><th>PC</th>' + names.map(function (n) { return '<th title="' + esc(n) + '">' + esc(n.length > 22 ? n.slice(0, 20) + '..' : n) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    (d.pcs || []).forEach(function (p) {
+      var U = p.ua; if (!U) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="' + names.length + '" class="dim">nessun dato</td></tr>'; return; }
+      s += '<tr><td>' + esc(p.pc) + '</td>';
+      names.forEach(function (n) {
+        var x = U[n]; if (!x) { s += '<td class="num dim">-</td>'; return; }
+        var others = names.filter(function (k) { return k !== n && U[k]; }).map(function (k) { return U[k].r; });
+        var slow = others.length && x.r >= UP_SLOW_MIN && x.r >= UP_SLOW_FACTOR * median(others);
+        var cls = slow ? 'mid' : (x.t >= UP_TO_ALERT ? 'mid' : '');
+        s += '<td class="num ' + cls + '" title="' + x.n + ' report; timeout: ' + x.t + '">' + x.r + ' ms' + (x.t > 0 ? ' (' + x.t + ' t.o.)' : '') + '</td>';
+      });
+      s += '</tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
   function chartLists(d) {
     var names = { proplus: 'HaGeZi Pro Plus', tif: 'HaGeZi TIF', tifips: 'HaGeZi TIF-IPS', spam: 'Spamhaus DROP', hoster: 'HaGeZi Hoster', urlhaus: 'URLhaus', threatfox: 'ThreatFox' };
     var rows = [], tot = 0, k;
@@ -11897,7 +11993,7 @@ $HtmlFleet = @'
   }
 
   function buildNotes(d, ref) {
-    var pcs = d.pcs || [], n = d.days.length, notes = [], t = d.tot || { q: 0, blk: 0 }, fh = hAll(d);
+    var pcs = d.pcs || [], n = d.days.length, notes = [], t = d.tot || { q: 0, blk: 0 }, fh = hAll(d), LR = listRef(d);
     pcs.forEach(function (p) {
       if (p.silent) { notes.push({ s: 'bad', tag: 'SILENZIOSO', t: p.pc + ': nessun report da ' + ago(p.min) + '.' }); }
       if (!p.engine && !p.silent) { notes.push({ s: 'bad', tag: 'MOTORE', t: p.pc + ': nell\'ultimo report il motore Unbound risultava fermo.' }); }
@@ -11927,6 +12023,30 @@ $HtmlFleet = @'
         if (hh.rst >= 1) { notes.push({ s: hh.rst >= 3 ? 'bad' : 'mid', tag: 'RIAVVII', t: p.pc + ': Unbound e\' ripartito da solo ' + fmt(hh.rst) + (hh.rst === 1 ? ' volta' : ' volte') + ' con il PC acceso (ultimo: ' + rstTxt(hh.rstLast) + ').' }); }
         if (hh.hq >= MIN_Q && pct(hh.tq.PTR, hh.hq) >= PTR_ALERT) { notes.push({ s: 'info', tag: 'PTR', t: p.pc + ': il ' + pct1(pct(hh.tq.PTR, hh.hq)) + ' delle query e\' di tipo PTR (risoluzione inversa): possibile scansione di rete o software che risolve indirizzi IP.' }); }
         if (hh.unwr >= UNW_ALERT) { notes.push({ s: 'info', tag: 'RISPOSTE NON RICHIESTE', t: p.pc + ': ' + fmt(hh.unwr) + ' risposte DNS non richieste in 30 giorni (a volte tentativi di spoofing, a volte risposte arrivate in ritardo).' }); }
+      }
+      var ee = p.e;
+      if (ee) {
+        var hv = function (v) { return v !== null && v !== undefined && !isNaN(Number(v)); };
+        if (hv(ee.c_free_pct) && ee.c_free_pct <= DISK_ALERT) { notes.push({ s: ee.c_free_pct <= 5 ? 'bad' : 'mid', tag: 'DISCO', t: p.pc + ': disco C: quasi pieno, libero il ' + pct1(Number(ee.c_free_pct)) + ' (' + Number(ee.c_free_gb).toFixed(0) + ' GB).' }); }
+        if (hv(ee.r_free_pct) && ee.r_free_pct <= RD_ALERT) { notes.push({ s: 'mid', tag: 'RAM DISK', t: p.pc + ': il RAM disk R: e\' quasi pieno, libero il ' + pct1(Number(ee.r_free_pct)) + ' (' + fmt(ee.r_free_mb) + ' MB).' }); }
+        if (hv(ee.ram_free_pct) && ee.ram_free_pct <= RAM_ALERT) { notes.push({ s: 'mid', tag: 'RAM', t: p.pc + ': memoria libera solo il ' + pct1(Number(ee.ram_free_pct)) + '.' }); }
+        if (Number(ee.fast_startup) === 1 && hv(ee.pc_up_h) && ee.pc_up_h >= FS_DAYS * 24) { notes.push({ s: 'mid', tag: 'FAST STARTUP', t: p.pc + ': Fast Startup attivo e nessun vero riavvio da ' + upDays(ee.pc_up_h) + ': il RAM disk puo\' restare popolato e i file non vengono riscaricati all\'avvio.' }); }
+        if (p.rbh >= RB_HOURS) { notes.push({ s: 'mid', tag: 'RIAVVIO WINDOWS', t: p.pc + ': riavvio di Windows in sospeso da ' + ageTxt(p.rbh) + '.' }); }
+        if (hv(ee.ntp_off_ms) && Math.abs(ee.ntp_off_ms) >= NTP_WARN) { notes.push({ s: Math.abs(ee.ntp_off_ms) >= NTP_BAD ? 'bad' : 'mid', tag: 'OROLOGIO', t: p.pc + ': orologio sfasato di ' + Math.round(ee.ntp_off_ms) + ' ms rispetto al server NTP (prima della risincronizzazione).' }); }
+        var LL = ee.lists || {};
+        for (var ln in LL) {
+          var oth = (LR[ln] || []).filter(function (o) { return o.pc !== p.pc; });
+          if (!oth.length) { continue; }
+          var rKb = median(oth.map(function (o) { return o.kb; })), mAge = Math.min.apply(null, oth.map(function (o) { return o.age; }));
+          if (rKb > 0 && LL[ln].kb < rKb * LIST_SIZE_MIN / 100) { notes.push({ s: 'mid', tag: 'LISTA', t: p.pc + ': la lista ' + ln + ' pesa ' + kbTxt(LL[ln].kb) + ' contro ' + kbTxt(rKb) + ' degli altri PC: possibile download troncato.' }); }
+          else if (ln !== 'root-zone' && LL[ln].age_h - mAge >= LIST_AGE_GAP && LL[ln].age_h >= LIST_AGE_MIN) { notes.push({ s: 'mid', tag: 'LISTA', t: p.pc + ': la lista ' + ln + ' non cambia da ' + ageTxt(LL[ln].age_h) + ', mentre sugli altri PC e\' stata aggiornata ' + ageTxt(mAge) + ' fa.' }); }
+        }
+        var UA = p.ua || {}, uk = Object.keys(UA);
+        uk.forEach(function (ip) {
+          var os2 = uk.filter(function (k) { return k !== ip; }).map(function (k) { return UA[k].r; });
+          if (os2.length && UA[ip].r >= UP_SLOW_MIN && UA[ip].r >= UP_SLOW_FACTOR * median(os2)) { notes.push({ s: 'info', tag: 'UPSTREAM', t: p.pc + ': l\'upstream ' + ip + ' risponde in media in ' + UA[ip].r + ' ms, molto piu\' lento degli altri.' }); }
+          else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
+        });
       }
       ['bat', 'ub', 'svc', 'dash'].forEach(function (k) {
         var v = (p.ver || {})[k];
@@ -11976,6 +12096,9 @@ $HtmlFleet = @'
       s += '<div class="card"><div class="hd"><span>SERVFAIL per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + lineChart(d, sfV, function (v) { return v.toFixed(1).replace('.', ',') + '%'; }, '#ffb300', 'Percentuale SERVFAIL per giorno') + '</div>';
     }
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni; giallo = molto piu\' lento degli altri upstream dello stesso PC o con molti timeout</span></div>' + upsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Settimana su settimana</span><span class="note">ultimi 7 giorni completi (oggi escluso) contro i 7 precedenti</span></div>' + wowTable(d) + '</div>';
     var opts = '<option value="*">Tutta la flotta</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
     s += '<div class="card"><div class="hd"><span>Quando lavorano i PC</span><span><select id="selPc">' + opts + '</select></span></div><div id="hwBox">' + hourMap(d) + '</div></div>';
