@@ -11626,6 +11626,7 @@ $HtmlFleet = @'
   var EV_ERR_BAD = 5;          // aggiornamenti zone con errore in 30 giorni oltre i quali la segnalazione diventa rossa
   var FB_ALERT = 3;            // invii con DNS di emergenza oltre i quali segnalare
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
+  var TR_FACTOR = 5, TR_MIN_GB = 2;   // traffico di ieri oltre 5 volte la mediana dei giorni precedenti e almeno 2 GB: segnala
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
   var timer = null, lastData = null, selPc = '*', selEv = '*';
   var $ = function (id) { return document.getElementById(id); };
@@ -11952,6 +11953,46 @@ $HtmlFleet = @'
     }).join('') + '</ul>';
   }
 
+  function bytesTxt(b) {
+    b = Number(b) || 0;
+    var u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'], i = 0;
+    while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+    var dec = i === 0 ? 0 : (b < 10 ? 2 : (b < 100 ? 1 : 0));
+    return b.toFixed(dec).replace('.', ',') + ' ' + u[i];
+  }
+  function chartTraffic(d) {
+    var f = d.traf.fl.dd, n = d.days.length, W = 900, H = 200, L = 62, R = 8, T = 10, B = 26, mxv = 1, i;
+    for (i = 0; i < n; i++) { var t0 = f[i][0] + f[i][1]; if (t0 > mxv) { mxv = t0; } }
+    var mx = niceMax(mxv), bw = (W - L - R) / n, bar = bw * 0.68, ih = H - T - B, s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Traffico giornaliero scaricato e inviato">';
+    for (var g = 0; g <= 4; g++) {
+      var y = T + ih - ih * g / 4;
+      s += '<line x1="' + L + '" y1="' + y + '" x2="' + (W - R) + '" y2="' + y + '" stroke="rgba(255,255,255,0.08)" />';
+      s += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + bytesTxt(mx * g / 4) + '</text>';
+    }
+    for (i = 0; i < n; i++) {
+      var rx = f[i][0], tx = f[i][1], x = L + i * bw + (bw - bar) / 2, hr = ih * rx / mx, ht = ih * tx / mx;
+      s += '<g><title>' + esc(dm(d.days[i]) + ': scaricati ' + bytesTxt(rx) + ', inviati ' + bytesTxt(tx)) + '</title>' +
+           '<rect x="' + x + '" y="' + (T + ih - hr) + '" width="' + bar + '" height="' + hr + '" fill="#22d3ee" rx="2" />' +
+           '<rect x="' + x + '" y="' + (T + ih - hr - ht) + '" width="' + bar + '" height="' + ht + '" fill="#ff8c1a" rx="2" /></g>';
+      if (i % 5 === 0 || i === n - 1) { s += '<text x="' + (x + bar / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + dm(d.days[i]) + '</text>'; }
+    }
+    return s + '</svg>';
+  }
+  function trafTable(d) {
+    var T = d.traf;
+    var cell = function (a) {
+      if (!a) { return '<td class="num dim">n/d</td>'; }
+      return '<td class="num"><div><b>' + bytesTxt(a[0] + a[1]) + '</b></div><div class="dim" style="font-size:11px">&#8595; ' + bytesTxt(a[0]) + ' &middot; &#8593; ' + bytesTxt(a[1]) + '</div></td>';
+    };
+    var row = function (name, o, tot) {
+      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td>' + (o ? cell(o.day) + cell(o.wk) + cell(o.mo) + cell(o.yr) + cell(o.tot) : '<td colspan="5" class="dim">nessun dato di traffico per questo PC</td>') + '</tr>';
+    };
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Oggi</th><th>Ultimi 7 giorni</th><th>Mese corrente</th><th>Anno corrente</th><th>Totale</th></tr></thead><tbody>';
+    s += row('Tutta la flotta', T.fl, true);
+    (d.pcs || []).forEach(function (p) { s += row(p.pc, T.pcs[p.pc], false); });
+    return s + '</tbody></table></div>';
+  }
+  var NO_T = '<div class="dim">Nessun dato di traffico: servono il BAT aggiornato (con UB_FLEET_ENV=1) e il proxy flotta versione 6. Il conteggio parte dal primo report che contiene i contatori delle schede di rete.</div>';
   function chartLists(d) {
     var names = { proplus: 'HaGeZi Pro Plus', tif: 'HaGeZi TIF', tifips: 'HaGeZi TIF-IPS', spam: 'Spamhaus DROP', hoster: 'HaGeZi Hoster', urlhaus: 'URLhaus', threatfox: 'ThreatFox' };
     var rows = [], tot = 0, k;
@@ -12122,6 +12163,12 @@ $HtmlFleet = @'
         if (ec.zr + ec.ar >= 1) { notes.push({ s: 'info', tag: 'RICARICA A CALDO', t: p.pc + ': la ricarica a caldo delle zone e\' fallita ' + pl(ec.zr + ec.ar, 'volta', 'volte') + ' con riavvio del servizio come ripiego.' }); }
       }
       if (p.fb >= FB_ALERT) { notes.push({ s: 'mid', tag: 'DNS DI EMERGENZA', t: p.pc + ': in ' + pl(p.fb, 'invio', 'invii') + ' il DNS locale non risolveva script.google.com e si e\' dovuto usare il DNS di emergenza.' }); }
+      if (d.traf && d.traf.pcs && d.traf.pcs[p.pc]) {
+        var td = d.traf.pcs[p.pc].dd, nz = [], ti;
+        for (ti = 0; ti < td.length - 2; ti++) { var tv = td[ti][0] + td[ti][1]; if (tv > 0) { nz.push(tv); } }
+        var yest = td[td.length - 2][0] + td[td.length - 2][1], tmed = median(nz);
+        if (nz.length >= 7 && tmed > 0 && yest >= tmed * TR_FACTOR && yest >= TR_MIN_GB * 1073741824) { notes.push({ s: 'mid', tag: 'TRAFFICO ANOMALO', t: p.pc + ': ieri ' + bytesTxt(yest) + ' scambiati, contro una mediana di ' + bytesTxt(tmed) + ' al giorno.' }); }
+      }
       ['bat', 'ub', 'svc', 'dash'].forEach(function (k) {
         var v = (p.ver || {})[k];
         if (v && ref[k] && v !== ref[k]) { notes.push({ s: 'info', tag: 'VERSIONE', t: p.pc + ': ' + { bat: 'BAT', ub: 'Unbound', svc: 'service.conf', dash: 'Dashboard' }[k] + ' alla versione ' + v + ' mentre la maggioranza dei PC ha ' + ref[k] + '.' }); }
@@ -12154,10 +12201,13 @@ $HtmlFleet = @'
       '<div class="kpi"><div class="l">Cache hit</div><div class="v">' + pct1(pct(t.cache, t.q)) + '</div><div class="d">' + fmt(t.cache) + ' risposte dalla cache</div></div>' +
       '<div class="kpi"><div class="l">PC che riportano</div><div class="v">' + (pcs.length - silent) + ' su ' + pcs.length + '</div><div class="d">' + (silent ? silent + ' silenzioso/i' : 'nessun silenzioso') + '</div></div>' +
       '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? Math.round(fa.recS / fa.recN) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
+      '<div class="kpi"><div class="l">Traffico oggi</div><div class="v">' + (d.traf ? bytesTxt(d.traf.fl.day[0] + d.traf.fl.day[1]) : 'n/d') + '</div><div class="d">' + (d.traf ? '&#8595; ' + bytesTxt(d.traf.fl.day[0]) + ' &middot; &#8593; ' + bytesTxt(d.traf.fl.day[1]) : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + '</div></div></div>';
     s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(notes) + '</div>';
     s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Percentuale di query bloccate per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + chartPct(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Traffico di rete scambiato</span><span class="note">' + (d.traf ? 'schede fisiche (senza VPN e virtuali), dal ' + esc(String(d.traf.since).split('-').reverse().join('/')) + '; 7 giorni = oggi e i 6 precedenti; 1 GB = 1.024 MB' : 'in attesa dei primi dati') + '</span></div>' + (d.traf ? trafTable(d) : NO_T) + '</div>';
+    if (d.traf) { s += '<div class="card"><div class="hd"><span>Traffico al giorno</span><span class="lg"><span><i style="background:#22d3ee"></i>Scaricato</span><span><i style="background:#ff8c1a"></i>Inviato</span></span></div>' + chartTraffic(d) + '</div>'; }
     s += '<div class="card"><div class="hd"><span>PC</span><span class="note">versioni in giallo = diverse dalla maggioranza</span></div>' + table(d, ref) + '</div>';
     var latV = [], sfV = [];
     for (var di = 0; di < d.days.length; di++) {
