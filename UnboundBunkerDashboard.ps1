@@ -11623,8 +11623,11 @@ $HtmlFleet = @'
   var LIST_SIZE_MIN = 90;      // % della dimensione degli altri PC sotto cui una lista e' sospetta (troncata)
   var UP_SLOW_FACTOR = 3, UP_SLOW_MIN = 150;  // upstream molto piu' lento degli altri dello stesso PC (ms)
   var UP_TO_ALERT = 20;        // timeout verso un upstream in 30 giorni oltre i quali segnalare
+  var EV_ERR_BAD = 5;          // aggiornamenti zone con errore in 30 giorni oltre i quali la segnalazione diventa rossa
+  var FB_ALERT = 3;            // invii con DNS di emergenza oltre i quali segnalare
+  var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
-  var timer = null, lastData = null, selPc = '*';
+  var timer = null, lastData = null, selPc = '*', selEv = '*';
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
@@ -11887,6 +11890,68 @@ $HtmlFleet = @'
     return s + '</tbody></table></div>';
   }
 
+  var EV_TYPE = { zone: 'Zona RPZ', abuse: 'abuse.ch', watch: 'Watcher DNS', boot: 'Avvio' };
+  var ST_IT = { OK: 'ok', SKIP: 'invariata', WARN: 'avviso', ERR: 'ERRORE', NONE: '-' };
+  function stTxt(n, st, ch) { var t = ST_IT[st] || st; if (st === 'OK' && Number(ch) === 1) { t = 'aggiornata'; } return n + ': ' + t; }
+  function evSev(e) {
+    var d = e.d || {};
+    if (e.ty === 'zone') {
+      var ls = d.l || [], er = ls.some(function (l) { return l[1] === 'ERR'; }), wa = ls.some(function (l) { return l[1] === 'WARN'; });
+      return er ? 'bad' : ((wa || d.rf === 1 || d.r === 'FALLBACK') ? 'mid' : 'ok');
+    }
+    if (e.ty === 'abuse') { return (d.uh === 'ERR' || d.tf === 'ERR') ? 'bad' : ((d.uh === 'WARN' || d.tf === 'WARN' || d.rf === 1 || d.r === 'FALLBACK') ? 'mid' : 'ok'); }
+    if (e.ty === 'watch') { return d.ok === 1 ? 'ok' : 'bad'; }
+    if (e.ty === 'boot') { return d.e > 0 ? 'bad' : (d.w > 0 ? 'mid' : 'ok'); }
+    return 'ok';
+  }
+  function evText(e) {
+    var d = e.d || {}, s = '';
+    if (e.ty === 'zone') {
+      s = (d.l || []).map(function (l) { return stTxt(l[0], l[1], l[2]); }).join(', ');
+      if (d.r === 'HOT') { s += ' (ricarica a caldo)'; } else if (d.r === 'FALLBACK') { s += ' (ricarica a caldo fallita: riavvio del servizio)'; }
+      if (d.rf === 1) { s += ' [ricarica fallita]'; }
+    } else if (e.ty === 'abuse') {
+      s = stTxt('URLhaus', d.uh, 1) + ', ' + stTxt('ThreatFox', d.tf, 1);
+      if (d.r === 'HOT') { s += ' (ricarica a caldo)'; } else if (d.r === 'FALLBACK') { s += ' (ricarica a caldo fallita: riavvio del servizio)'; }
+    } else if (e.ty === 'watch') {
+      s = d.ok === 1 ? 'Unbound ha risposto dopo il riavvio.' : 'Unbound NON ha risposto dopo il riavvio' + (d.s ? ': ' + d.s : '') + '.';
+    } else if (e.ty === 'boot') {
+      s = 'Avvio con ' + pl(d.w || 0, 'avviso', 'avvisi') + ' e ' + pl(d.e || 0, 'errore', 'errori');
+      var it = (d.i || []).map(function (x) { return x.f + ' ' + x.s + ': ' + x.t; });
+      if (it.length) { s += ' - ' + it.join('; '); }
+    }
+    return s;
+  }
+  function pl(n, one, many) { return fmt(n) + ' ' + (Number(n) === 1 ? one : many); }
+  function evWhen(iso) { var t = new Date(iso); return isNaN(t.getTime()) ? 'n/d' : t.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+
+  function evCounters(d) {
+    var pcs = (d.pcs || []);
+    var any = pcs.some(function (p) { return p.ec || p.fb; });
+    if (!any) { return (d.v >= 5) ? '<div class="dim">Nessun evento negli ultimi 30 giorni (gli eventi di zona e abuse.ch arrivano solo quando una lista cambia o il download fallisce).</div>' : '<div class="dim">Nessun evento ricevuto: servono il BAT aggiornato (con UB_FLEET_EVENTS=1) e il proxy flotta versione 5.</div>'; }
+    var cell = function (v, cls) { return '<td class="num ' + (v > 0 ? cls : '') + '">' + fmt(v) + '</td>'; };
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Zone: eventi</th><th>con errore</th><th>con avviso</th><th>abuse.ch: eventi</th><th>con errore</th><th>Watcher: eventi</th><th>falliti</th><th>Avvii</th><th>avvisi</th><th>errori</th><th>Invii con DNS di emergenza</th></tr></thead><tbody>';
+    pcs.forEach(function (p) {
+      var c = p.ec || { z: 0, ze: 0, zw: 0, a: 0, ae: 0, wd: 0, wf: 0, b: 0, bw: 0, be: 0 };
+      s += '<tr><td>' + esc(p.pc) + '</td><td class="num">' + fmt(c.z) + '</td>' + cell(c.ze, 'bad') + cell(c.zw, 'mid') + '<td class="num">' + fmt(c.a) + '</td>' + cell(c.ae, 'bad') +
+           '<td class="num">' + fmt(c.wd) + '</td>' + cell(c.wf, 'bad') + '<td class="num">' + fmt(c.b) + '</td>' + cell(c.bw, 'mid') + cell(c.be, 'bad') + cell(p.fb || 0, 'mid') + '</tr>';
+    });
+    return s + '</tbody></table></div>';
+  }
+
+  function evList(d) {
+    var all = d.evs || [];
+    if (!all.length) { return (d.v >= 5) ? '<div class="dim">Nessun evento negli ultimi 30 giorni.</div>' : '<div class="dim">Nessun evento ricevuto: aggiorna il proxy flotta alla versione 5.</div>'; }
+    var rows = all.filter(function (e) { return selEv === '*' || e.pc === selEv; }).slice(0, 30);
+    if (!rows.length) { return '<div class="dim">Nessun evento per questo PC.</div>'; }
+    var cls = { bad: 'bad', mid: 'mid', ok: 'ok' }, lab = { bad: 'ERRORE', mid: 'ATTENZIONE', ok: 'OK' };
+    return '<ul class="notes">' + rows.map(function (e) {
+      var sv = evSev(e);
+      return '<li><span class="tag ' + cls[sv] + '">' + lab[sv] + '</span><span><span class="dim">' + esc(evWhen(e.t)) + '</span> &middot; ' + esc(e.pc) + ' &middot; <b>' + esc(EV_TYPE[e.ty] || e.ty) + '</b>: ' + esc(evText(e)) +
+             (e.fb ? ' <span class="mid">[DNS di emergenza usato per l\'invio]</span>' : '') + '</span></li>';
+    }).join('') + '</ul>';
+  }
+
   function chartLists(d) {
     var names = { proplus: 'HaGeZi Pro Plus', tif: 'HaGeZi TIF', tifips: 'HaGeZi TIF-IPS', spam: 'Spamhaus DROP', hoster: 'HaGeZi Hoster', urlhaus: 'URLhaus', threatfox: 'ThreatFox' };
     var rows = [], tot = 0, k;
@@ -12048,6 +12113,15 @@ $HtmlFleet = @'
           else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
         });
       }
+      var ec = p.ec;
+      if (ec) {
+        if (ec.ze >= 1) { notes.push({ s: ec.ze >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ZONE RPZ', t: p.pc + ': ' + pl(ec.ze, 'aggiornamento di zona RPZ', 'aggiornamenti di zona RPZ') + ' con errore negli ultimi 30 giorni (su ' + pl(ec.z, 'evento', 'eventi') + ').' }); }
+        if (ec.ae >= 1) { notes.push({ s: ec.ae >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ABUSE.CH', t: p.pc + ': ' + pl(ec.ae, 'aggiornamento abuse.ch', 'aggiornamenti abuse.ch') + ' con errore negli ultimi 30 giorni.' }); }
+        if (ec.wf >= 1) { notes.push({ s: ec.wf >= WD_BAD ? 'bad' : 'mid', tag: 'WATCHER DNS', t: p.pc + ': Unbound non ha risposto dopo il riavvio in ' + pl(ec.wf, 'caso', 'casi') + ' (su ' + pl(ec.wd, 'controllo', 'controlli') + ').' }); }
+        if (ec.be >= 1) { notes.push({ s: 'mid', tag: 'AVVIO', t: p.pc + ': ' + pl(ec.be, 'errore', 'errori') + ' nelle fasi di avvio in ' + pl(ec.b, 'avvio', 'avvii') + ' negli ultimi 30 giorni.' }); }
+        if (ec.zr + ec.ar >= 1) { notes.push({ s: 'info', tag: 'RICARICA A CALDO', t: p.pc + ': la ricarica a caldo delle zone e\' fallita ' + pl(ec.zr + ec.ar, 'volta', 'volte') + ' con riavvio del servizio come ripiego.' }); }
+      }
+      if (p.fb >= FB_ALERT) { notes.push({ s: 'mid', tag: 'DNS DI EMERGENZA', t: p.pc + ': in ' + pl(p.fb, 'invio', 'invii') + ' il DNS locale non risolveva script.google.com e si e\' dovuto usare il DNS di emergenza.' }); }
       ['bat', 'ub', 'svc', 'dash'].forEach(function (k) {
         var v = (p.ver || {})[k];
         if (v && ref[k] && v !== ref[k]) { notes.push({ s: 'info', tag: 'VERSIONE', t: p.pc + ': ' + { bat: 'BAT', ub: 'Unbound', svc: 'service.conf', dash: 'Dashboard' }[k] + ' alla versione ' + v + ' mentre la maggioranza dei PC ha ' + ref[k] + '.' }); }
@@ -12099,6 +12173,9 @@ $HtmlFleet = @'
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni; giallo = molto piu\' lento degli altri upstream dello stesso PC o con molti timeout</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
+    var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
+    s += '<div class="card"><div class="hd"><span>Ultimi eventi</span><span><select id="selEv">' + evOpts + '</select></span></div><div id="evBox">' + evList(d) + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Settimana su settimana</span><span class="note">ultimi 7 giorni completi (oggi escluso) contro i 7 precedenti</span></div>' + wowTable(d) + '</div>';
     var opts = '<option value="*">Tutta la flotta</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
     s += '<div class="card"><div class="hd"><span>Quando lavorano i PC</span><span><select id="selPc">' + opts + '</select></span></div><div id="hwBox">' + hourMap(d) + '</div></div>';
@@ -12111,6 +12188,13 @@ $HtmlFleet = @'
       if (!ok) { selPc = '*'; }
       sel.value = selPc;
       sel.addEventListener('change', function () { selPc = sel.value; $('hwBox').innerHTML = hourMap(lastData); });
+    }
+    var se = $('selEv');
+    if (se) {
+      var okE = false; pcs.forEach(function (p) { if (p.pc === selEv) { okE = true; } });
+      if (!okE) { selEv = '*'; }
+      se.value = selEv;
+      se.addEventListener('change', function () { selEv = se.value; $('evBox').innerHTML = evList(lastData); });
     }
     var g = new Date();
     $('status').textContent = 'Aggiornato alle ' + g.toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)';
