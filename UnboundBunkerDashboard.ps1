@@ -12237,7 +12237,9 @@ $HtmlFleet = @'
   function render(d, age) {
     lastData = d; lastAge = age;
     var pcs = d.pcs || [], now = Date.now(), silent = 0;
-    pcs.forEach(function (p) { if (p.e && p.e.lists) { delete p.e.lists.example; } });   // example.conf e' il file di esempio di Unbound, non una lista: mai segnalato
+    // File .conf che non sono liste attive: example (file di esempio di Unbound) e le liste HaGeZi non piu' scaricate. Mai segnalati ne' mostrati.
+    var LISTE_IGNORATE = ['example', 'hagezi-dyndns', 'hagezi-spamtlds'];
+    pcs.forEach(function (p) { if (p.e && p.e.lists) { LISTE_IGNORATE.forEach(function (n) { delete p.e.lists[n]; }); } });
     pcs.forEach(function (p) { p.min = (now - Date.parse(p.last)) / 60000; p.silent = !(p.min <= SILENT_MIN); if (p.silent) { silent++; } });
     var ref = { bat: mode(pcs.map(function (p) { return (p.ver || {}).bat; })), ub: mode(pcs.map(function (p) { return (p.ver || {}).ub; })),
                 svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
