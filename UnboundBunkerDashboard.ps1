@@ -11638,14 +11638,16 @@ $HtmlFleet = @'
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
-  function fmt(n) { return Number(n || 0).toLocaleString('it-IT'); }
+  function grp(t) { return String(t).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }   // punto delle migliaia gia' da 1.000 (toLocaleString('it-IT') lo omette sotto le 5 cifre)
+  function fx(v, dec) { var p = Number(v).toFixed(dec).split('.'); var neg = p[0].charAt(0) === '-'; if (neg) { p[0] = p[0].substr(1); } return (neg ? '-' : '') + grp(p[0]) + (p[1] ? ',' + p[1] : ''); }
+  function fmt(n) { var v = Number(n || 0); if (!isFinite(v)) { v = 0; } return fx(v, Math.abs(v - Math.round(v)) > 0.0005 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, ''); }
   function pct(a, b) { return b > 0 ? (a / b * 100) : 0; }
   function pct1(v) { return v.toFixed(1).replace('.', ',') + '%'; }
   function sgn1(v) { var r = v.toFixed(1); if (parseFloat(r) === 0) { return '0,0'; } return (v > 0 ? '+' : '') + r.replace('.', ','); }
   function short(v) {
-    if (v >= 1e6) { return (v / 1e6).toFixed(1).replace('.', ',') + ' mln'; }
-    if (v >= 1e3) { return Math.round(v / 1e3) + 'k'; }
-    return String(Math.round(v));
+    if (v >= 1e6) { return fx(v / 1e6, 1) + ' mln'; }
+    if (v >= 1e3) { return grp(Math.round(v / 1e3)) + 'k'; }
+    return grp(Math.round(v));
   }
   function ago(min) {
     if (!(min >= 0)) { return 'n/d'; }
@@ -11772,14 +11774,14 @@ $HtmlFleet = @'
     var a = hAll(d);
     if (!a.n) { return NO_H; }
     function row(name, h, q, tot) {
-      var lat = h.recN > 0 ? (h.recS / h.recN).toFixed(0) + ' ms' : 'n/d';
+      var lat = h.recN > 0 ? grp((h.recS / h.recN).toFixed(0)) + ' ms' : 'n/d';
       var part = (!tot && q > h.hq) ? ' title="analizzate ' + fmt(h.hq) + ' query su ' + fmt(q) + ': i report precedenti all\'aggiornamento non contengono questi dati"' : '';
       return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td><td class="num"' + part + '>' + fmt(h.hq) + '</td>' +
         '<td class="num">' + fmt(h.sf) + ' (' + pct1(pct(h.sf, h.hq)) + ')</td><td class="num">' + pct1(pct(h.nx, h.hq)) + '</td>' +
         '<td class="num">' + pct1(pct(h.sec, h.hq)) + '</td><td class="num ' + (h.bog > 0 ? 'mid' : '') + '">' + fmt(h.bog) + '</td>' +
         '<td class="num">' + lat + '</td><td class="num ' + (h.dto > 0 ? 'mid' : '') + '">' + fmt(h.dto) + '</td><td class="num ' + (h.rle > 0 ? 'mid' : '') + '">' + fmt(h.rle) + '</td>' +
         '<td class="num ' + (h.rst > 0 ? 'mid' : '') + '"' + (h.rstLast ? ' title="ultimo: ' + esc(rstTxt(h.rstLast)) + '"' : '') + '>' + fmt(h.rst) + '</td>' +
-        (tot ? '<td class="num dim">-</td><td class="num dim">-</td>' : '<td class="num">' + upTxt(h.up) + '</td><td class="num">' + (((h.memrr || 0) + (h.memmsg || 0)) / 1048576).toFixed(1).replace('.', ',') + ' MB</td>') + '</tr>';
+        (tot ? '<td class="num dim">-</td><td class="num dim">-</td>' : '<td class="num">' + upTxt(h.up) + '</td><td class="num">' + fx(((h.memrr || 0) + (h.memmsg || 0)) / 1048576, 1) + ' MB</td>') + '</tr>';
     }
     var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Query analizzate</th><th>SERVFAIL</th><th>NXDOMAIN</th><th>DNSSEC sicure</th><th>Bogus</th><th>Latenza media</th>' +
             '<th>Scartate (timeout)</th><th>Coda piena</th><th>Riavvii anomali</th><th>Uptime Unbound</th><th>Cache</th></tr></thead><tbody>';
@@ -11816,7 +11818,7 @@ $HtmlFleet = @'
     var b = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(b.length / 2);
     return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
   }
-  function kbTxt(kb) { return kb >= 1024 ? (kb / 1024).toFixed(1).replace('.', ',') + ' MB' : Math.round(kb) + ' KB'; }
+  function kbTxt(kb) { return kb >= 1024 ? fx(kb / 1024, 1) + ' MB' : grp(Math.round(kb)) + ' KB'; }
   function ageTxt(h) { return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' g'; }
   function upDays(h) { if (!(h >= 0)) { return 'n/d'; } return h < 48 ? Math.round(h) + ' h' : Math.floor(h / 24) + ' g ' + Math.round(h % 24) + ' h'; }
   var NO_E = '<div class="dim">Nessun PC ha ancora inviato lo stato dell\'ambiente: servono il BAT aggiornato (con UB_FLEET_ENV=1) e il proxy flotta versione 4.</div>';
@@ -11967,7 +11969,7 @@ $HtmlFleet = @'
     var u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'], i = 0;
     while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
     var dec = i === 0 ? 0 : (b < 10 ? 2 : (b < 100 ? 1 : 0));
-    return b.toFixed(dec).replace('.', ',') + ' ' + u[i];
+    return fx(b, dec) + ' ' + u[i];
   }
   function chartTraffic(d) {
     var f = d.traf.fl.dd, n = d.days.length, W = 900, H = 200, L = 62, R = 8, T = 10, B = 26, mxv = 1, i;
@@ -12252,7 +12254,7 @@ $HtmlFleet = @'
       '<div class="kpi"><div class="l">Bloccate</div><div class="v">' + pct1(pct(t.blk, t.q)) + '</div><div class="d">' + fmt(t.blk) + ' query</div></div>' +
       '<div class="kpi"><div class="l">Cache hit</div><div class="v">' + pct1(pct(t.cache, t.q)) + '</div><div class="d">' + fmt(t.cache) + ' risposte dalla cache</div></div>' +
       '<div class="kpi"><div class="l">PC che riportano</div><div class="v">' + (pcs.length - silent) + ' su ' + pcs.length + '</div><div class="d">' + (silent ? silent + ' silenzioso/i' : 'nessun silenzioso') + '</div></div>' +
-      '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? Math.round(fa.recS / fa.recN) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
+      '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? grp(Math.round(fa.recS / fa.recN)) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Traffico oggi</div><div class="v">' + (d.traf ? bytesTxt(d.traf.fl.day[0] + d.traf.fl.day[1]) : 'n/d') + '</div><div class="d">' + (d.traf ? '&#8595; ' + bytesTxt(d.traf.fl.day[0]) + ' &middot; &#8593; ' + bytesTxt(d.traf.fl.day[1]) : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + (sp.hid.length ? ' &middot; ' + sp.hid.length + ' in presa visione' : '') + '</div></div></div>';
     s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(sp.vis, sp.hid) + '</div>';
@@ -12268,7 +12270,7 @@ $HtmlFleet = @'
     }
     s += '<div class="card"><div class="hd"><span>Salute DNS</span><span class="note">tassi sulle sole query dei report con dati DNS; riavvio anomalo = Unbound ripartito con il PC acceso</span></div>' + healthTable(d) + '</div>';
     if (fa.n) {
-      s += '<div class="card"><div class="hd"><span>Latenza media di risoluzione per giorno</span><span class="note">tutta la flotta, media pesata, millisecondi</span></div>' + lineChart(d, latV, function (v) { return Math.round(v) + ' ms'; }, '#4fb3ff', 'Latenza media di risoluzione per giorno') + '</div>';
+      s += '<div class="card"><div class="hd"><span>Latenza media di risoluzione per giorno</span><span class="note">tutta la flotta, media pesata, millisecondi</span></div>' + lineChart(d, latV, function (v) { return grp(Math.round(v)) + ' ms'; }, '#4fb3ff', 'Latenza media di risoluzione per giorno') + '</div>';
       s += '<div class="card"><div class="hd"><span>SERVFAIL per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + lineChart(d, sfV, function (v) { return v.toFixed(1).replace('.', ',') + '%'; }, '#ffb300', 'Percentuale SERVFAIL per giorno') + '</div>';
     }
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
