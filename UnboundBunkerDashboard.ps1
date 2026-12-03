@@ -11634,7 +11634,7 @@ $HtmlFleet = @'
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
   var TR_FACTOR = 5, TR_MIN_GB = 2;   // traffico di ieri oltre 5 volte la mediana dei giorni precedenti e almeno 2 GB: segnala
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
-  var timer = null, lastData = null, lastAge = 0, selPc = '*', selEv = '*', showAck = false, noteList = [], ackedList = [];
+  var timer = null, lastData = null, lastSig = '', lastAge = 0, selPc = '*', selEv = '*', showAck = false, noteList = [], ackedList = [];
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
@@ -12300,21 +12300,25 @@ $HtmlFleet = @'
       se.value = selEv;
       se.addEventListener('change', function () { selEv = se.value; $('evBox').innerHTML = evList(lastData); });
     }
-    var g = new Date();
-    $('status').textContent = 'Aggiornato alle ' + g.toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)';
+    setStatus(age);
   }
+  function setStatus(age) { $('status').textContent = 'Aggiornato alle ' + new Date().toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)'; }
 
   function schedule(ms) { if (timer) { clearTimeout(timer); } timer = setTimeout(load, ms); }
+  // prossimo secondo multiplo di 5 dell'orologio (:00, :05, :10 ...); +50 ms di margine per partire subito dopo lo scadere
+  function scheduleClock5() { var ms = 5000 - (Date.now() % 5000) + 50; schedule(ms < 300 ? ms + 5000 : ms); }
 
   function load() {
     fetch('/api/fleet', { cache: 'no-store', headers: { 'X-Bunker-Fleet': '1' } }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.data && j.data.ok) {
-        render(j.data, j.age || 0);
+        var sig = JSON.stringify(j.data);
+        if (lastData && sig === lastSig) { lastAge = j.age || 0; setStatus(lastAge); }
+        else { lastSig = sig; render(j.data, j.age || 0); }
         setBanner(j.err ? 'Ultimo aggiornamento dal proxy non riuscito (' + j.err + '): mostro l\'ultimo riepilogo disponibile.' : '', 'warn');
-        schedule(30000);
+        scheduleClock5();
       } else if (j && j.data && !j.data.ok) {
         setBanner('Il proxy flotta ha risposto con un errore: ' + (j.data.err || 'sconosciuto'), 'err');
-        schedule(30000);
+        scheduleClock5();
       } else if (j && j.err === 'nokey') {
         $('status').textContent = 'Nessun dato';
         setBanner('File chiave non trovato o non valido: serve unbound_telegram_secret.key nella cartella Unbound di questo PC.', 'err');
@@ -12388,12 +12392,12 @@ function Get-FleetResponseJson {
         }
     }
 
-    # 2) Avvia un nuovo recupero se la cache ha piu' di 60 secondi (dopo un errore attende 20 secondi)
+    # 2) Avvia un nuovo recupero se la cache ha piu' di 5 secondi (dopo un errore attende 20 secondi)
     $age = 1000000000.0
     if ($st.Json) { $age = ($now - $st.Ts).TotalSeconds }
     $wait = 0
     if ($st.Err) { $wait = 20 }
-    if (($null -eq $st.Handle) -and ($age -gt 60) -and (($now - $st.LastTry).TotalSeconds -gt $wait)) {
+    if (($null -eq $st.Handle) -and ($age -gt 5) -and (($now - $st.LastTry).TotalSeconds -gt $wait)) {
         $secret = Get-FleetSecret
         if (-not $secret) {
             $st.Err = 'nokey'
