@@ -11557,6 +11557,12 @@ $HtmlFleet = @'
   .notes li { padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; display: flex; gap: 9px; align-items: baseline; }
   .notes li:last-child { border-bottom: 0; }
   .notes .tag { flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+  .notes li .nt { flex: 1 1 auto; }
+  .notes li.acked { opacity: .6; }
+  .ackbtn { flex: 0 0 auto; margin-left: auto; align-self: center; background: var(--panel-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 3px 10px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .ackbtn:hover { border-color: var(--accent); color: var(--accent); }
+  .acknote { margin: 8px 0; font-size: 12px; color: var(--dim); }
+  .acknote a { color: var(--accent); cursor: pointer; text-decoration: underline; }
   .rowbar { display: grid; grid-template-columns: 150px 1fr 150px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
   .rowbar .tr { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
   .rowbar .fi { background: var(--accent); height: 100%; border-radius: 4px; }
@@ -11628,7 +11634,7 @@ $HtmlFleet = @'
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
   var TR_FACTOR = 5, TR_MIN_GB = 2;   // traffico di ieri oltre 5 volte la mediana dei giorni precedenti e almeno 2 GB: segnala
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
-  var timer = null, lastData = null, selPc = '*', selEv = '*';
+  var timer = null, lastData = null, lastAge = 0, selPc = '*', selEv = '*', showAck = false, noteList = [], ackedList = [];
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
@@ -11871,17 +11877,20 @@ $HtmlFleet = @'
   }
 
   function upsTable(d) {
-    var ips = {}, any = false;
-    (d.pcs || []).forEach(function (p) { for (var ip in (p.ua || {})) { ips[ip] = 1; any = true; } });
+    // Righe = upstream (resolver), colonne = PC: i PC sono pochi, i resolver di piu'.
+    var pcsL = d.pcs || [], ips = {}, any = false;
+    pcsL.forEach(function (p) { for (var ip in (p.ua || {})) { ips[ip] = 1; any = true; } });
     if (!any) { return '<div class="dim">Nessun dato sugli upstream: serve il BAT aggiornato (UB_FLEET_ENV=1) e il proxy flotta versione 4. Se i PC sono aggiornati, controlla che l\'output di "unbound-control dump_infra" abbia il formato atteso.</div>'; }
     var names = Object.keys(ips).sort();
-    var s = '<div class="tw"><table><thead><tr><th>PC</th>' + names.map(function (n) { return '<th title="' + esc(n) + '">' + esc(n.length > 22 ? n.slice(0, 20) + '..' : n) + '</th>'; }).join('') + '</tr></thead><tbody>';
-    (d.pcs || []).forEach(function (p) {
-      var U = p.ua; if (!U) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="' + names.length + '" class="dim">nessun dato</td></tr>'; return; }
-      s += '<tr><td>' + esc(p.pc) + '</td>';
-      names.forEach(function (n) {
+    var s = '<div class="tw"><table><thead><tr><th>Upstream</th>' + pcsL.map(function (p) { return '<th>' + esc(p.pc) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    names.forEach(function (n) {
+      s += '<tr><td title="' + esc(n) + '">' + esc(n) + '</td>';
+      pcsL.forEach(function (p) {
+        var U = p.ua;
+        if (!U) { s += '<td class="num dim" title="nessun dato">-</td>'; return; }
         var x = U[n]; if (!x) { s += '<td class="num dim">-</td>'; return; }
-        var others = names.filter(function (k) { return k !== n && U[k]; }).map(function (k) { return U[k].r; });
+        // il confronto "molto piu' lento" resta tra gli upstream dello stesso PC
+        var others = Object.keys(U).filter(function (k) { return k !== n; }).map(function (k) { return U[k].r; });
         var slow = others.length && x.r >= UP_SLOW_MIN && x.r >= UP_SLOW_FACTOR * median(others);
         var cls = slow ? 'mid' : (x.t >= UP_TO_ALERT ? 'mid' : '');
         s += '<td class="num ' + cls + '" title="' + x.n + ' report; timeout: ' + x.t + '">' + x.r + ' ms' + (x.t > 0 ? ' (' + x.t + ' t.o.)' : '') + '</td>';
@@ -12125,10 +12134,10 @@ $HtmlFleet = @'
           var mine = hh.recS / hh.recN, others = oS / oN;
           if (mine >= others * LAT_FACTOR && mine - others >= LAT_MIN_DIFF) { notes.push({ s: 'mid', tag: 'LATENZA', t: p.pc + ': latenza media di risoluzione ' + Math.round(mine) + ' ms, contro ' + Math.round(others) + ' ms degli altri PC.' }); }
         }
-        if (hh.dto > 0 || hh.rle > 0) { notes.push({ s: 'mid', tag: 'CODA', t: p.pc + ': ' + fmt(hh.dto) + ' richieste scartate per timeout e coda piena ' + fmt(hh.rle) + ' volte negli ultimi 30 giorni.' }); }
-        if (hh.rst >= 1) { notes.push({ s: hh.rst >= 3 ? 'bad' : 'mid', tag: 'RIAVVII', t: p.pc + ': Unbound e\' ripartito da solo ' + fmt(hh.rst) + (hh.rst === 1 ? ' volta' : ' volte') + ' con il PC acceso (ultimo: ' + rstTxt(hh.rstLast) + ').' }); }
+        if (hh.dto > 0 || hh.rle > 0) { notes.push({ s: 'mid', tag: 'CODA', n: hh.dto + hh.rle, t: p.pc + ': ' + fmt(hh.dto) + ' richieste scartate per timeout e coda piena ' + fmt(hh.rle) + ' volte negli ultimi 30 giorni.' }); }
+        if (hh.rst >= 1) { notes.push({ s: hh.rst >= 3 ? 'bad' : 'mid', tag: 'RIAVVII', n: hh.rst, t: p.pc + ': Unbound e\' ripartito da solo ' + fmt(hh.rst) + (hh.rst === 1 ? ' volta' : ' volte') + ' con il PC acceso (ultimo: ' + rstTxt(hh.rstLast) + ').' }); }
         if (hh.hq >= MIN_Q && pct(hh.tq.PTR, hh.hq) >= PTR_ALERT) { notes.push({ s: 'info', tag: 'PTR', t: p.pc + ': il ' + pct1(pct(hh.tq.PTR, hh.hq)) + ' delle query e\' di tipo PTR (risoluzione inversa): possibile scansione di rete o software che risolve indirizzi IP.' }); }
-        if (hh.unwr >= UNW_ALERT) { notes.push({ s: 'info', tag: 'RISPOSTE NON RICHIESTE', t: p.pc + ': ' + fmt(hh.unwr) + ' risposte DNS non richieste in 30 giorni (a volte tentativi di spoofing, a volte risposte arrivate in ritardo).' }); }
+        if (hh.unwr >= UNW_ALERT) { notes.push({ s: 'info', tag: 'RISPOSTE NON RICHIESTE', n: hh.unwr, t: p.pc + ': ' + fmt(hh.unwr) + ' risposte DNS non richieste in 30 giorni (a volte tentativi di spoofing, a volte risposte arrivate in ritardo).' }); }
       }
       var ee = p.e;
       if (ee) {
@@ -12144,25 +12153,25 @@ $HtmlFleet = @'
           var oth = (LR[ln] || []).filter(function (o) { return o.pc !== p.pc; });
           if (!oth.length) { continue; }
           var rKb = median(oth.map(function (o) { return o.kb; })), mAge = Math.min.apply(null, oth.map(function (o) { return o.age; }));
-          if (rKb > 0 && LL[ln].kb < rKb * LIST_SIZE_MIN / 100) { notes.push({ s: 'mid', tag: 'LISTA', t: p.pc + ': la lista ' + ln + ' pesa ' + kbTxt(LL[ln].kb) + ' contro ' + kbTxt(rKb) + ' degli altri PC: possibile download troncato.' }); }
-          else if (ln !== 'root-zone' && LL[ln].age_h - mAge >= LIST_AGE_GAP && LL[ln].age_h >= LIST_AGE_MIN) { notes.push({ s: 'mid', tag: 'LISTA', t: p.pc + ': la lista ' + ln + ' non cambia da ' + ageTxt(LL[ln].age_h) + ', mentre sugli altri PC e\' stata aggiornata ' + ageTxt(mAge) + ' fa.' }); }
+          if (rKb > 0 && LL[ln].kb < rKb * LIST_SIZE_MIN / 100) { notes.push({ s: 'mid', tag: 'LISTA', k: ln, t: p.pc + ': la lista ' + ln + ' pesa ' + kbTxt(LL[ln].kb) + ' contro ' + kbTxt(rKb) + ' degli altri PC: possibile download troncato.' }); }
+          else if (ln !== 'root-zone' && LL[ln].age_h - mAge >= LIST_AGE_GAP && LL[ln].age_h >= LIST_AGE_MIN) { notes.push({ s: 'mid', tag: 'LISTA', k: ln, t: p.pc + ': la lista ' + ln + ' non cambia da ' + ageTxt(LL[ln].age_h) + ', mentre sugli altri PC e\' stata aggiornata ' + ageTxt(mAge) + ' fa.' }); }
         }
         var UA = p.ua || {}, uk = Object.keys(UA);
         uk.forEach(function (ip) {
           var os2 = uk.filter(function (k) { return k !== ip; }).map(function (k) { return UA[k].r; });
-          if (os2.length && UA[ip].r >= UP_SLOW_MIN && UA[ip].r >= UP_SLOW_FACTOR * median(os2)) { notes.push({ s: 'info', tag: 'UPSTREAM', t: p.pc + ': l\'upstream ' + ip + ' risponde in media in ' + UA[ip].r + ' ms, molto piu\' lento degli altri.' }); }
-          else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
+          if (os2.length && UA[ip].r >= UP_SLOW_MIN && UA[ip].r >= UP_SLOW_FACTOR * median(os2)) { notes.push({ s: 'info', tag: 'UPSTREAM', k: ip, t: p.pc + ': l\'upstream ' + ip + ' risponde in media in ' + UA[ip].r + ' ms, molto piu\' lento degli altri.' }); }
+          else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', k: ip, t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
         });
       }
       var ec = p.ec;
       if (ec) {
-        if (ec.ze >= 1) { notes.push({ s: ec.ze >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ZONE RPZ', t: p.pc + ': ' + pl(ec.ze, 'aggiornamento di zona RPZ', 'aggiornamenti di zona RPZ') + ' con errore negli ultimi 30 giorni (su ' + pl(ec.z, 'evento', 'eventi') + ').' }); }
-        if (ec.ae >= 1) { notes.push({ s: ec.ae >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ABUSE.CH', t: p.pc + ': ' + pl(ec.ae, 'aggiornamento abuse.ch', 'aggiornamenti abuse.ch') + ' con errore negli ultimi 30 giorni.' }); }
-        if (ec.wf >= 1) { notes.push({ s: ec.wf >= WD_BAD ? 'bad' : 'mid', tag: 'WATCHER DNS', t: p.pc + ': Unbound non ha risposto dopo il riavvio in ' + pl(ec.wf, 'caso', 'casi') + ' (su ' + pl(ec.wd, 'controllo', 'controlli') + ').' }); }
-        if (ec.be >= 1) { notes.push({ s: 'mid', tag: 'AVVIO', t: p.pc + ': ' + pl(ec.be, 'errore', 'errori') + ' nelle fasi di avvio in ' + pl(ec.b, 'avvio', 'avvii') + ' negli ultimi 30 giorni.' }); }
-        if (ec.zr + ec.ar >= 1) { notes.push({ s: 'info', tag: 'RICARICA A CALDO', t: p.pc + ': la ricarica a caldo delle zone e\' fallita ' + pl(ec.zr + ec.ar, 'volta', 'volte') + ' con riavvio del servizio come ripiego.' }); }
+        if (ec.ze >= 1) { notes.push({ s: ec.ze >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ZONE RPZ', n: ec.ze, t: p.pc + ': ' + pl(ec.ze, 'aggiornamento di zona RPZ', 'aggiornamenti di zona RPZ') + ' con errore negli ultimi 30 giorni (su ' + pl(ec.z, 'evento', 'eventi') + ').' }); }
+        if (ec.ae >= 1) { notes.push({ s: ec.ae >= EV_ERR_BAD ? 'bad' : 'mid', tag: 'ABUSE.CH', n: ec.ae, t: p.pc + ': ' + pl(ec.ae, 'aggiornamento abuse.ch', 'aggiornamenti abuse.ch') + ' con errore negli ultimi 30 giorni.' }); }
+        if (ec.wf >= 1) { notes.push({ s: ec.wf >= WD_BAD ? 'bad' : 'mid', tag: 'WATCHER DNS', n: ec.wf, t: p.pc + ': Unbound non ha risposto dopo il riavvio in ' + pl(ec.wf, 'caso', 'casi') + ' (su ' + pl(ec.wd, 'controllo', 'controlli') + ').' }); }
+        if (ec.be >= 1) { notes.push({ s: 'mid', tag: 'AVVIO', n: ec.be, t: p.pc + ': ' + pl(ec.be, 'errore', 'errori') + ' nelle fasi di avvio in ' + pl(ec.b, 'avvio', 'avvii') + ' negli ultimi 30 giorni.' }); }
+        if (ec.zr + ec.ar >= 1) { notes.push({ s: 'info', tag: 'RICARICA A CALDO', n: ec.zr + ec.ar, t: p.pc + ': la ricarica a caldo delle zone e\' fallita ' + pl(ec.zr + ec.ar, 'volta', 'volte') + ' con riavvio del servizio come ripiego.' }); }
       }
-      if (p.fb >= FB_ALERT) { notes.push({ s: 'mid', tag: 'DNS DI EMERGENZA', t: p.pc + ': in ' + pl(p.fb, 'invio', 'invii') + ' il DNS locale non risolveva script.google.com e si e\' dovuto usare il DNS di emergenza.' }); }
+      if (p.fb >= FB_ALERT) { notes.push({ s: 'mid', tag: 'DNS DI EMERGENZA', n: p.fb, t: p.pc + ': in ' + pl(p.fb, 'invio', 'invii') + ' il DNS locale non risolveva script.google.com e si e\' dovuto usare il DNS di emergenza.' }); }
       if (d.traf && d.traf.pcs && d.traf.pcs[p.pc]) {
         var td = d.traf.pcs[p.pc].dd, nz = [], ti;
         for (ti = 0; ti < td.length - 2; ti++) { var tv = td[ti][0] + td[ti][1]; if (tv > 0) { nz.push(tv); } }
@@ -12171,30 +12180,71 @@ $HtmlFleet = @'
       }
       ['bat', 'ub', 'svc', 'dash'].forEach(function (k) {
         var v = (p.ver || {})[k];
-        if (v && ref[k] && v !== ref[k]) { notes.push({ s: 'info', tag: 'VERSIONE', t: p.pc + ': ' + { bat: 'BAT', ub: 'Unbound', svc: 'service.conf', dash: 'Dashboard' }[k] + ' alla versione ' + v + ' mentre la maggioranza dei PC ha ' + ref[k] + '.' }); }
+        if (v && ref[k] && v !== ref[k]) { notes.push({ s: 'info', tag: 'VERSIONE', k: k, t: p.pc + ': ' + { bat: 'BAT', ub: 'Unbound', svc: 'service.conf', dash: 'Dashboard' }[k] + ' alla versione ' + v + ' mentre la maggioranza dei PC ha ' + ref[k] + '.' }); }
       });
     });
     return notes;
   }
 
-  function notesHtml(notes) {
-    if (!notes.length) { return '<ul class="notes"><li><span class="tag ok">TUTTO OK</span><span>Nessuna segnalazione: tutti i PC riportano e i valori sono nella norma.</span></li></ul>'; }
-    var order = { bad: 0, mid: 1, info: 2 };
+  // ---- PRESA VISIONE: la segnalazione sparisce finche' la situazione non cambia ----
+  // Salvata nel browser (localStorage). Torna visibile se peggiora (gravita' piu' alta), se i suoi eventi
+  // aumentano (dove c'e' un contatore) oppure se nel frattempo la situazione e' rientrata e poi si ripresenta.
+  var ACK_KEY = 'fleetAck', RANK = { info: 0, mid: 1, bad: 2 };
+  function ackLoad() { try { var o = JSON.parse(localStorage.getItem(ACK_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; } }
+  function ackSave(o) { try { localStorage.setItem(ACK_KEY, JSON.stringify(o)); } catch (e) {} }
+  function ackNotes(list) { var ack = ackLoad(), now = Date.now(); list.forEach(function (x) { ack[x.key] = { r: RANK[x.s], n: x.n || 0, at: now }; }); ackSave(ack); }
+  function ackRestore(list) { var ack = ackLoad(); list.forEach(function (x) { delete ack[x.key]; }); ackSave(ack); }
+
+  function splitNotes(notes, pcs) {
+    var ack = ackLoad(), live = {}, vis = [], hid = [], dirty = false, k;
+    notes.forEach(function (x) {
+      var pc = ''; pcs.forEach(function (p) { if (!pc && x.t.indexOf(p.pc + ': ') === 0) { pc = p.pc; } });
+      x.key = x.tag + '|' + pc + '|' + (x.k || '');
+      live[x.key] = 1;
+      var a = ack[x.key];
+      if (a && (RANK[x.s] > (a.r || 0) || (x.n !== undefined && x.n > (a.n || 0)))) { delete ack[x.key]; a = null; dirty = true; }   // peggiorata o nuovi eventi: torna visibile
+      else if (a && x.n !== undefined && x.n < (a.n || 0)) { a.n = x.n; dirty = true; }                                                 // eventi usciti dalla finestra di 30 giorni
+      if (a) { x.at = a.at; hid.push(x); } else { vis.push(x); }
+    });
+    for (k in ack) { if (!live[k]) { delete ack[k]; dirty = true; } }   // situazione rientrata: se si ripresenta, viene segnalata di nuovo
+    if (dirty) { ackSave(ack); }
+    return { vis: vis, hid: hid };
+  }
+
+  function notesHtml(notes, hid) {
+    hid = hid || [];
+    var order = { bad: 0, mid: 1, info: 2 }, cls = { bad: 'bad', mid: 'mid', info: 'dim' }, s = '';
     notes.sort(function (a, b) { return order[a.s] - order[b.s]; });
-    var cls = { bad: 'bad', mid: 'mid', info: 'dim' };
-    return '<ul class="notes">' + notes.map(function (x) { return '<li><span class="tag ' + cls[x.s] + '">' + esc(x.tag) + '</span><span>' + esc(x.t) + '</span></li>'; }).join('') + '</ul>';
+    noteList = notes; ackedList = hid;
+    if (!notes.length) {
+      s = '<ul class="notes"><li><span class="tag ok">TUTTO OK</span><span class="nt">' + (hid.length ? 'Nessuna nuova segnalazione: tutte quelle presenti sono gia\' state prese in visione.' : 'Nessuna segnalazione: tutti i PC riportano e i valori sono nella norma.') + '</span></li></ul>';
+    } else {
+      if (notes.length > 1) { s += '<div class="acknote"><button class="ackbtn" data-all="1" style="margin-left:0">PRESA VISIONE di tutte (' + notes.length + ')</button></div>'; }
+      s += '<ul class="notes">' + notes.map(function (x, i) { return '<li><span class="tag ' + cls[x.s] + '">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + '</span><button class="ackbtn" data-a="' + i + '" title="Nasconde la segnalazione finche\' la situazione non cambia">PRESA VISIONE</button></li>'; }).join('') + '</ul>';
+    }
+    if (hid.length) {
+      s += '<div class="acknote">' + hid.length + (hid.length === 1 ? ' segnalazione gia\' presa in visione' : ' segnalazioni gia\' prese in visione') + ' (nascoste finche\' la situazione non cambia) &middot; <a data-show="1">' + (showAck ? 'nascondi' : 'mostra') + '</a>' + (showAck ? ' &middot; <a data-restall="1">ripristina tutte</a>' : '') + '</div>';
+      if (showAck) {
+        s += '<ul class="notes">' + hid.map(function (x, i) {
+          var dt = x.at ? new Date(x.at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+          return '<li class="acked"><span class="tag dim">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + (dt ? ' <span class="dim">(presa in visione il ' + dt + ')</span>' : '') + '</span><button class="ackbtn" data-r="' + i + '">Ripristina</button></li>';
+        }).join('') + '</ul>';
+      }
+    }
+    return s;
   }
 
   function render(d, age) {
-    lastData = d;
+    lastData = d; lastAge = age;
     var pcs = d.pcs || [], now = Date.now(), silent = 0;
+    pcs.forEach(function (p) { if (p.e && p.e.lists) { delete p.e.lists.example; } });   // example.conf e' il file di esempio di Unbound, non una lista: mai segnalato
     pcs.forEach(function (p) { p.min = (now - Date.parse(p.last)) / 60000; p.silent = !(p.min <= SILENT_MIN); if (p.silent) { silent++; } });
     var ref = { bat: mode(pcs.map(function (p) { return (p.ver || {}).bat; })), ub: mode(pcs.map(function (p) { return (p.ver || {}).ub; })),
                 svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
     var t = d.tot || { q: 0, cache: 0, blk: 0, rep: 0 };
     var fa = hAll(d);
-    var notes = buildNotes(d, ref);
-    var nImp = notes.filter(function (x) { return x.s !== 'info'; }).length;
+    var sp = splitNotes(buildNotes(d, ref), pcs);
+    var nImp = sp.vis.filter(function (x) { return x.s !== 'info'; }).length;
     var s = '<div class="kpis">' +
       '<div class="kpi"><div class="l">Query totali</div><div class="v">' + short(t.q) + '</div><div class="d">' + fmt(t.q) + ' in 30 giorni</div></div>' +
       '<div class="kpi"><div class="l">Bloccate</div><div class="v">' + pct1(pct(t.blk, t.q)) + '</div><div class="d">' + fmt(t.blk) + ' query</div></div>' +
@@ -12202,8 +12252,8 @@ $HtmlFleet = @'
       '<div class="kpi"><div class="l">PC che riportano</div><div class="v">' + (pcs.length - silent) + ' su ' + pcs.length + '</div><div class="d">' + (silent ? silent + ' silenzioso/i' : 'nessun silenzioso') + '</div></div>' +
       '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? Math.round(fa.recS / fa.recN) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Traffico oggi</div><div class="v">' + (d.traf ? bytesTxt(d.traf.fl.day[0] + d.traf.fl.day[1]) : 'n/d') + '</div><div class="d">' + (d.traf ? '&#8595; ' + bytesTxt(d.traf.fl.day[0]) + ' &middot; &#8593; ' + bytesTxt(d.traf.fl.day[1]) : 'dati non ancora disponibili') + '</div></div>' +
-      '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + '</div></div></div>';
-    s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(notes) + '</div>';
+      '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + (sp.hid.length ? ' &middot; ' + sp.hid.length + ' in presa visione' : '') + '</div></div></div>';
+    s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(sp.vis, sp.hid) + '</div>';
     s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Percentuale di query bloccate per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + chartPct(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Traffico di rete scambiato</span><span class="note">' + (d.traf ? 'schede fisiche (senza VPN e virtuali), dal ' + esc(String(d.traf.since).split('-').reverse().join('/')) + '; 7 giorni = oggi e i 6 precedenti; 1 GB = 1.024 MB' : 'in attesa dei primi dati') + '</span></div>' + (d.traf ? trafTable(d) : NO_T) + '</div>';
@@ -12280,6 +12330,17 @@ $HtmlFleet = @'
     });
   }
 
+  $('app').addEventListener('click', function (ev) {
+    var t = ev.target; if (!t || !t.getAttribute) { return; }
+    var a = t.getAttribute('data-a'), r = t.getAttribute('data-r');
+    if (t.getAttribute('data-all')) { ackNotes(noteList); }
+    else if (a !== null) { if (noteList[+a]) { ackNotes([noteList[+a]]); } }
+    else if (r !== null) { if (ackedList[+r]) { ackRestore([ackedList[+r]]); } }
+    else if (t.getAttribute('data-restall')) { ackRestore(ackedList); }
+    else if (t.getAttribute('data-show')) { showAck = !showAck; }
+    else { return; }
+    if (lastData) { render(lastData, lastAge); }
+  });
   $('btnReload').addEventListener('click', function () { load(); });
   load();
 })();
