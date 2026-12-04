@@ -6159,7 +6159,7 @@ $HtmlPageLight = @'
 <div class="wrap">
   <header>
     <div>
-      <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</h1>
+      <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</h1>
       <div class="sub" id="sub">Connessione al Bunker in corso...</div>
     </div>
     <div class="top-actions">
@@ -7758,7 +7758,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8639,7 +8639,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11915,6 +11915,9 @@ $HtmlFleet = @'
       dot.forEach(function (r) { var v = (r.r || {})[a[0]]; if (v && v !== 'nd') { tot++; if (v === 'ok') { ok++; } } });
       parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' resolver');
     });
+    var t13 = 0, t13n = 0;
+    dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
+    parts.push('<b>TLS 1.3</b>: ' + t13 + ' su ' + t13n + ' resolver');
     var s = '<b>Responso:</b> ' + parts.join(' &middot; ');
     if (loc) {
       var bk = ALG.map(function (a) { var v = (loc.r || {})[a[0]], t = ALG_V[v] || ALG_V.nd; return esc(a[1]) + ' ' + t[0]; });
@@ -11928,20 +11931,22 @@ $HtmlFleet = @'
     }
     var rows = algoData.rows;
     var s = '<div class="sub" style="margin-bottom:8px">' + algoSummary(rows) + '</div>';
-    s += '<div class="tw"><table><thead><tr><th>Resolver</th>' + ALG.map(function (a) { return '<th>' + esc(a[1]) + ' (' + a[2] + ')</th>'; }).join('') + '</tr></thead><tbody>';
+    s += '<div class="tw"><table><thead><tr><th>Resolver</th>' + ALG.map(function (a) { return '<th>' + esc(a[1]) + ' (' + a[2] + ')</th>'; }).join('') + '<th>TLS 1.3 (DoT)</th></tr></thead><tbody>';
     rows.forEach(function (r) {
       s += '<tr><td title="' + esc(r.err || '') + '">' + esc(r.n) + ' <span class="dim">' + esc(r.ip) + '</span></td>';
       ALG.forEach(function (a) {
         var v = (r.r || {})[a[0]] || 'nd', t = ALG_V[v] || ALG_V.nd, tip = (r.d || {})[a[0]] || '';
         s += '<td class="' + t[1] + '" title="' + esc(tip) + '">' + (v === 'ok' ? '&#10003; ' : '') + t[0] + '</td>';
       });
+      var tv = r.tls13 || 'na', TT = { ok: ['&#10003; TLS 1.3', 'ok'], no: ['solo TLS 1.2', 'mid'], nd: ['n/d', 'dim'], na: ['-', 'dim'] }, tt = TT[tv] || TT.nd;
+      s += '<td class="' + tt[1] + '" title="' + esc(r.tls13d || '') + '">' + tt[0] + '</td>';
       s += '</tr>';
     });
     s += '</tbody></table></div>';
     s += '<div class="foot" style="margin-top:8px">Test eseguito da questo PC: ogni resolver di service.conf (DoT, porta 853) e il Bunker locale (127.0.0.1) interrogano zone di prova firmate con ciascun algoritmo (dnstest.dev di Cloudflare per P-256 e ML-DSA-44, nsec3.uk per P-384 ed Ed25519). ' +
          '<b>validato</b> = risposta con flag AD (catena verificata) e, dove esiste una zona con firma falsa (P-256, P-384, ML-DSA-44), questa e\' stata respinta con SERVFAIL. ' +
          '<b>non supportato</b> = risposta senza AD: la zona e\' trattata come non firmata, quindi nessuna protezione per quell\'algoritmo. ' +
-         'Per Ed25519 non c\'e\' una zona con firma falsa: il giudizio si basa solo sul flag AD. Passa il mouse su una cella per il dettaglio. ML-DSA-44 e\' l\'algoritmo 18 (post-quantistico, bozza IETF).</div>';
+         'Per Ed25519 non c\'e\' una zona con firma falsa: il giudizio si basa solo sul flag AD. Passa il mouse su una cella per il dettaglio. ML-DSA-44 e\' l\'algoritmo 18 (post-quantistico, bozza IETF). La colonna TLS 1.3 indica se il resolver, interrogato in DoT, sceglie TLS 1.3 nell\'handshake (sonda diretta, indipendente dal Windows del PC).</div>';
     return s;
   }
   function algoPaint() {
@@ -12504,11 +12509,12 @@ function Get-FleetResponseJson {
     return ('{"pending":' + $pending + ',"err":"' + $errEsc + '"}')
 }
 
-# === TEST ALGORITMI DNSSEC DEI RESOLVER (pagina /fleet, sola AGGIUNTA) ===
+# === TEST ALGORITMI DNSSEC DEI RESOLVER (pagina /fleet, sola AGGIUNTA) [v1170.1: sonda TLS 1.3 dei resolver DoT] ===
 # Interroga ogni resolver di service.conf (DoT, porta 853) e il Bunker locale (127.0.0.1:53) con zone firmate con
 # ECDSA P-256 (alg. 13), ECDSA P-384 (14), Ed25519 (15) e ML-DSA-44 (18, post-quantistico). Il giudizio nasce dal flag AD
 # (Authenticated Data): lo imposta solo un resolver che ha davvero validato la catena. Dove esiste una zona con firma
 # volutamente falsa (P-256 e ML-DSA-44 su dnstest.dev, P-384 su nsec3.uk) si controlla anche che venga respinta (SERVFAIL).
+# Per i resolver DoT si verifica anche se scelgono TLS 1.3 (ClientHello diretto).
 # Prima di tutto una query di controllo sulla radice (firmata RSASHA256): senza AD il resolver non valida affatto DNSSEC.
 # Il test gira da questo PC: le capacita' di un resolver pubblico sono le stesse per tutta la flotta.
 # Eseguito in un runspace separato (non blocca mai il listener); risultato in cache, rifatto ogni 6 ore o col pulsante.
@@ -12622,9 +12628,75 @@ $script:AlgoWorker = {
         return @{ v = 'no'; d = "risposta senza AD: algoritmo non validato, zona trattata come non firmata$bTxt" }
     }
 
+    # Sonda TLS 1.3: invia un ClientHello che offre solo TLS 1.3 e guarda la versione scelta nel ServerHello.
+    # Non completa l'handshake e non dipende dalla versione di Windows/.NET del PC.
+    function Get-AlgoRandom { param([int]$n) $x = New-Object byte[] $n; $g = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $g.GetBytes($x); $g.Dispose(); return ,$x }
+    function Get-AlgoU16 { param([int]$v) return ,([byte[]]([byte](($v -shr 8) -band 255), [byte]($v -band 255))) }
+    function Add-AlgoExt { param($e, [int]$type, [byte[]]$body) $e.AddRange((Get-AlgoU16 $type)); $e.AddRange((Get-AlgoU16 $body.Length)); $e.AddRange($body) }
+    function Test-AlgoTls13 {
+        param([string]$ip, [int]$port, [string]$sni)
+        $tcp = $null
+        try {
+            $ipo = [System.Net.IPAddress]::Parse($ip)
+            $tcp = New-Object System.Net.Sockets.TcpClient($ipo.AddressFamily)
+            $ar = $tcp.BeginConnect($ipo, $port, $null, $null)
+            if (-not $ar.AsyncWaitHandle.WaitOne(4000, $false)) { return @{ v = 'nd'; d = 'connessione scaduta' } }
+            $tcp.EndConnect($ar)
+            $tcp.ReceiveTimeout = 6000; $tcp.SendTimeout = 6000
+            $th = $sni; if (-not $th) { $th = $ip }
+            $sn = [System.Text.Encoding]::ASCII.GetBytes($th)
+            $e = New-Object 'System.Collections.Generic.List[byte]'
+            $b = New-Object 'System.Collections.Generic.List[byte]'
+            $b.AddRange((Get-AlgoU16 ($sn.Length + 3))); $b.Add(0); $b.AddRange((Get-AlgoU16 $sn.Length)); $b.AddRange($sn)
+            Add-AlgoExt $e 0 $b.ToArray()
+            Add-AlgoExt $e 10 ([byte[]](0, 2, 0, 29))
+            Add-AlgoExt $e 13 ([byte[]](0, 6, 4, 3, 8, 4, 4, 1))
+            Add-AlgoExt $e 43 ([byte[]](2, 3, 4))
+            $ks = New-Object 'System.Collections.Generic.List[byte]'
+            $ks.AddRange((Get-AlgoU16 36)); $ks.AddRange((Get-AlgoU16 29)); $ks.AddRange((Get-AlgoU16 32)); $ks.AddRange((Get-AlgoRandom 32))
+            Add-AlgoExt $e 51 $ks.ToArray()
+            $h = New-Object 'System.Collections.Generic.List[byte]'
+            $h.AddRange([byte[]](3, 3)); $h.AddRange((Get-AlgoRandom 32)); $h.Add(0)
+            $h.AddRange([byte[]](0, 6, 19, 1, 19, 2, 19, 3)); $h.AddRange([byte[]](1, 0))
+            $h.AddRange((Get-AlgoU16 $e.Count)); $h.AddRange($e)
+            $m = New-Object 'System.Collections.Generic.List[byte]'
+            $m.Add(1); $m.Add([byte](($h.Count -shr 16) -band 255)); $m.AddRange((Get-AlgoU16 $h.Count)); $m.AddRange($h)
+            $rec = New-Object 'System.Collections.Generic.List[byte]'
+            $rec.AddRange([byte[]](22, 3, 1)); $rec.AddRange((Get-AlgoU16 $m.Count)); $rec.AddRange($m)
+            $st = $tcp.GetStream()
+            $q = $rec.ToArray(); $st.Write($q, 0, $q.Length); $st.Flush()
+            $hd = Read-AlgoBytes $st 5
+            if ($hd[0] -eq 21) { return @{ v = 'no'; d = 'il resolver ha rifiutato TLS 1.3 (alert TLS)' } }
+            if ($hd[0] -ne 22) { return @{ v = 'nd'; d = 'risposta TLS inattesa' } }
+            $len = ([int]$hd[3] -shl 8) -bor [int]$hd[4]
+            if ($len -lt 44 -or $len -gt 16384) { return @{ v = 'nd'; d = 'ServerHello non valido' } }
+            $sh = Read-AlgoBytes $st $len
+            if ($sh[0] -ne 2) { return @{ v = 'nd'; d = 'ServerHello non valido' } }
+            $off = 38; $off += 1 + [int]$sh[$off]; $off += 3
+            $end = $len
+            if ($off + 2 -gt $end) { return @{ v = 'no'; d = 'ServerHello senza estensioni: TLS 1.2 o precedente' } }
+            $el = ([int]$sh[$off] -shl 8) -bor [int]$sh[$off + 1]; $off += 2
+            $lim = [Math]::Min($end, $off + $el)
+            while ($off + 4 -le $lim) {
+                $t = ([int]$sh[$off] -shl 8) -bor [int]$sh[$off + 1]
+                $l = ([int]$sh[$off + 2] -shl 8) -bor [int]$sh[$off + 3]
+                if ($t -eq 43 -and $l -eq 2 -and $off + 6 -le $end) {
+                    if ($sh[$off + 4] -eq 3 -and $sh[$off + 5] -eq 4) { return @{ v = 'ok'; d = 'il resolver sceglie TLS 1.3' } }
+                }
+                $off += 4 + $l
+            }
+            return @{ v = 'no'; d = 'il resolver non sceglie TLS 1.3 (solo TLS 1.2 o precedente)' }
+        } catch {
+            return @{ v = 'nd'; d = ('sonda TLS 1.3 non riuscita: ' + ($_.Exception.Message -replace '[^A-Za-z0-9 .:/_()-]', '')) }
+        } finally {
+            if ($null -ne $tcp) { try { $tcp.Close() } catch {} }
+        }
+    }
+
     function Test-AlgoRow {
         param($name, $ip, $port, $sni, $tls, $kind)
-        $row = @{ n = $name; ip = $ip; kind = $kind; r = @{}; d = @{}; err = '' }
+        $row = @{ n = $name; ip = $ip; kind = $kind; r = @{}; d = @{}; err = ''; tls13 = 'na'; tls13d = '' }
+        if ($kind -eq 'dot') { $tp = Test-AlgoTls13 $ip $port $sni; $row.tls13 = $tp.v; $row.tls13d = $tp.d }
         $con = $null
         try {
             $con = Open-AlgoConn $ip $port $sni $tls
