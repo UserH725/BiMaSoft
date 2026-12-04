@@ -6159,7 +6159,7 @@ $HtmlPageLight = @'
 <div class="wrap">
   <header>
     <div>
-      <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1145.1 - by Mauro Bigoni</h1>
+      <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</h1>
       <div class="sub" id="sub">Connessione al Bunker in corso...</div>
     </div>
     <div class="top-actions">
@@ -7758,7 +7758,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1145.1 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8639,7 +8639,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1145.1 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.0 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11902,6 +11902,68 @@ $HtmlFleet = @'
     return s + '</tbody></table></div>';
   }
 
+  // ---- Test algoritmi DNSSEC dei resolver (dati da /api/fleet-algo; il test gira in questo PC) ----
+  var ALG = [['p256', 'ECDSA P-256', '13'], ['p384', 'ECDSA P-384', '14'], ['ed25519', 'Ed25519', '15'], ['mldsa44', 'ML-DSA-44', '18']];
+  var ALG_V = { ok: ['validato', 'ok'], no: ['non supportato', 'mid'], anomalo: ['anomalo', 'bad'], servfail: ['rifiutato', 'bad'], noval: ['non valida DNSSEC', 'bad'], nd: ['n/d', 'dim'] };
+  var algoData = null, algoRun = false, algoErr = '', algoTimer = null;
+  function algoSummary(rows) {
+    var dot = rows.filter(function (r) { return r.kind === 'dot'; });
+    var loc = rows.filter(function (r) { return r.kind === 'local'; })[0];
+    var parts = [];
+    ALG.forEach(function (a) {
+      var tot = 0, ok = 0;
+      dot.forEach(function (r) { var v = (r.r || {})[a[0]]; if (v && v !== 'nd') { tot++; if (v === 'ok') { ok++; } } });
+      parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' resolver');
+    });
+    var s = '<b>Responso:</b> ' + parts.join(' &middot; ');
+    if (loc) {
+      var bk = ALG.map(function (a) { var v = (loc.r || {})[a[0]], t = ALG_V[v] || ALG_V.nd; return esc(a[1]) + ' ' + t[0]; });
+      s += '<br>Bunker locale (catena completa del PC): ' + bk.join(', ');
+    }
+    return s;
+  }
+  function algoHtml() {
+    if (!algoData || !algoData.rows) {
+      return '<div class="dim">' + (algoErr ? 'Test non riuscito: ' + esc(algoErr) : (algoRun ? 'Test in corso (qualche decina di secondi)...' : 'In attesa del primo test...')) + '</div>';
+    }
+    var rows = algoData.rows;
+    var s = '<div class="sub" style="margin-bottom:8px">' + algoSummary(rows) + '</div>';
+    s += '<div class="tw"><table><thead><tr><th>Resolver</th>' + ALG.map(function (a) { return '<th>' + esc(a[1]) + ' (' + a[2] + ')</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      s += '<tr><td title="' + esc(r.err || '') + '">' + esc(r.n) + ' <span class="dim">' + esc(r.ip) + '</span></td>';
+      ALG.forEach(function (a) {
+        var v = (r.r || {})[a[0]] || 'nd', t = ALG_V[v] || ALG_V.nd, tip = (r.d || {})[a[0]] || '';
+        s += '<td class="' + t[1] + '" title="' + esc(tip) + '">' + (v === 'ok' ? '&#10003; ' : '') + t[0] + '</td>';
+      });
+      s += '</tr>';
+    });
+    s += '</tbody></table></div>';
+    s += '<div class="foot" style="margin-top:8px">Test eseguito da questo PC: ogni resolver di service.conf (DoT, porta 853) e il Bunker locale (127.0.0.1) interrogano zone di prova firmate con ciascun algoritmo (dnstest.dev di Cloudflare per P-256 e ML-DSA-44, nsec3.uk per P-384 ed Ed25519). ' +
+         '<b>validato</b> = risposta con flag AD (catena verificata) e, dove esiste una zona con firma falsa (P-256, P-384, ML-DSA-44), questa e\' stata respinta con SERVFAIL. ' +
+         '<b>non supportato</b> = risposta senza AD: la zona e\' trattata come non firmata, quindi nessuna protezione per quell\'algoritmo. ' +
+         'Per Ed25519 non c\'e\' una zona con firma falsa: il giudizio si basa solo sul flag AD. Passa il mouse su una cella per il dettaglio. ML-DSA-44 e\' l\'algoritmo 18 (post-quantistico, bozza IETF).</div>';
+    return s;
+  }
+  function algoPaint() {
+    var b = $('algoBox'); if (b) { b.innerHTML = algoHtml(); }
+    var n = $('algoNote'); if (n) { n.textContent = (algoData && algoData.t) ? 'ultimo test: ' + rstTxt(algoData.t) + (algoRun ? ' (nuovo test in corso...)' : '') : ''; }
+    var bt = $('btnAlgo'); if (bt) { bt.disabled = algoRun; }
+  }
+  function loadAlgo(force) {
+    fetch('/api/fleet-algo' + (force ? '?run=1' : ''), { cache: 'no-store', headers: { 'X-Bunker-Fleet': '1' } }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && typeof j.running !== 'undefined') {
+        algoRun = !!j.running; algoErr = j.err || '';
+        if (j.data && j.data.rows) { algoData = j.data; }
+        algoPaint();
+      }
+      if (algoTimer) { clearTimeout(algoTimer); }
+      algoTimer = setTimeout(function () { loadAlgo(false); }, algoRun ? 4000 : 60000);
+    }).catch(function () {
+      if (algoTimer) { clearTimeout(algoTimer); }
+      algoTimer = setTimeout(function () { loadAlgo(false); }, 15000);
+    });
+  }
+
   var EV_TYPE = { zone: 'Zona RPZ', abuse: 'abuse.ch', watch: 'Watcher DNS', boot: 'Avvio' };
   var ST_IT = { OK: 'ok', SKIP: 'invariata', WARN: 'avviso', ERR: 'ERRORE', NONE: '-' };
   function stTxt(n, st, ch) { var t = ST_IT[st] || st; if (st === 'OK' && Number(ch) === 1) { t = 'aggiornata'; } return n + ': ' + t; }
@@ -12277,6 +12339,7 @@ $HtmlFleet = @'
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni; giallo = molto piu\' lento degli altri upstream dello stesso PC o con molti timeout</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Algoritmi DNSSEC dei resolver</span><span class="note" id="algoNote"></span><button type="button" class="ackbtn" id="btnAlgo">Rifai il test</button></div><div id="algoBox">' + algoHtml() + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
     var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
     s += '<div class="card"><div class="hd"><span>Ultimi eventi</span><span><select id="selEv">' + evOpts + '</select></span></div><div id="evBox">' + evList(d) + '</div></div>';
@@ -12286,6 +12349,7 @@ $HtmlFleet = @'
     s += '<div class="card"><div class="hd"><span>Blocchi per lista RPZ</span><span class="note">somma di tutti i PC, 30 giorni</span></div>' + chartLists(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Bloccate per PC e giorno</span><span class="note">cella tratteggiata = nessun report</span></div>' + heatmap(d) + '</div>';
     $('app').innerHTML = s;
+    algoPaint();
     var sel = $('selPc');
     if (sel) {
       var ok = false; pcs.forEach(function (p) { if (p.pc === selPc) { ok = true; } });
@@ -12349,8 +12413,10 @@ $HtmlFleet = @'
     else { return; }
     if (lastData) { render(lastData, lastAge); }
   });
+  $('app').addEventListener('click', function (ev) { var t = ev.target; if (t && t.id === 'btnAlgo' && !algoRun) { algoRun = true; algoPaint(); loadAlgo(true); } });
   $('btnReload').addEventListener('click', function () { load(); });
   load();
+  loadAlgo(false);
 })();
 </script>
 </body>
@@ -12436,6 +12502,239 @@ function Get-FleetResponseJson {
     $pending = 'false'
     if (($null -ne $st.Handle) -or (-not $st.Err)) { $pending = 'true' }
     return ('{"pending":' + $pending + ',"err":"' + $errEsc + '"}')
+}
+
+# === TEST ALGORITMI DNSSEC DEI RESOLVER (pagina /fleet, sola AGGIUNTA) ===
+# Interroga ogni resolver di service.conf (DoT, porta 853) e il Bunker locale (127.0.0.1:53) con zone firmate con
+# ECDSA P-256 (alg. 13), ECDSA P-384 (14), Ed25519 (15) e ML-DSA-44 (18, post-quantistico). Il giudizio nasce dal flag AD
+# (Authenticated Data): lo imposta solo un resolver che ha davvero validato la catena. Dove esiste una zona con firma
+# volutamente falsa (P-256 e ML-DSA-44 su dnstest.dev, P-384 su nsec3.uk) si controlla anche che venga respinta (SERVFAIL).
+# Prima di tutto una query di controllo sulla radice (firmata RSASHA256): senza AD il resolver non valida affatto DNSSEC.
+# Il test gira da questo PC: le capacita' di un resolver pubblico sono le stesse per tutta la flotta.
+# Eseguito in un runspace separato (non blocca mai il listener); risultato in cache, rifatto ogni 6 ore o col pulsante.
+# Zone di prova (modificabili qui sotto): dnstest.dev (Cloudflare) e nsec3.uk.
+$script:AlgoState = @{ Json = $null; Ts = [datetime]::MinValue; Ps = $null; Handle = $null; Started = [datetime]::MinValue; LastRun = [datetime]::MinValue; Err = '' }
+$script:AlgoMaxAgeH = 6
+
+$script:AlgoWorker = {
+    param($svcConf)
+    $ErrorActionPreference = 'Stop'
+    $tests = @(
+        @{ id = 'p256';    qt = 1; ok = 'valid.alg13.dnstest.dev';   bad = 'invalid.alg13.dnstest.dev' },
+        @{ id = 'p384';    qt = 6; ok = 'alg-14.nsec3.uk';           bad = 'broken-ds.nsec3.uk' },
+        @{ id = 'ed25519'; qt = 6; ok = 'alg-15.nsec3.uk';           bad = '' },
+        @{ id = 'mldsa44'; qt = 1; ok = 'valid.mldsa44.dnstest.dev'; bad = 'invalid.mldsa44.dnstest.dev' }
+    )
+
+    # Query DNS con EDNS0 e bit DO (richiede i dati DNSSEC), con prefisso di lunghezza a 2 byte (DNS su TCP / DoT)
+    function New-AlgoQuery {
+        param([string]$name, [int]$qt)
+        $id = Get-Random -Minimum 1 -Maximum 65535
+        $b = New-Object 'System.Collections.Generic.List[byte]'
+        $b.Add([byte]($id -shr 8)); $b.Add([byte]($id -band 255))
+        $b.AddRange([byte[]](1, 0, 0, 1, 0, 0, 0, 0, 0, 1))
+        foreach ($lab in $name.Trim('.').Split('.')) {
+            if ($lab.Length -gt 0) {
+                $lb = [System.Text.Encoding]::ASCII.GetBytes($lab)
+                $b.Add([byte]$lb.Length); $b.AddRange($lb)
+            }
+        }
+        $b.Add(0)
+        $b.AddRange([byte[]](0, [byte]$qt, 0, 1))
+        $b.AddRange([byte[]](0, 0, 41, 4, 208, 0, 0, 128, 0, 0, 0))
+        $n = $b.Count
+        $out = New-Object byte[] ($n + 2)
+        $out[0] = [byte]($n -shr 8); $out[1] = [byte]($n -band 255)
+        $b.CopyTo($out, 2)
+        return ,$out
+    }
+
+    function Read-AlgoBytes {
+        param($st, [int]$n)
+        $buf = New-Object byte[] $n
+        $o = 0
+        while ($o -lt $n) {
+            $r = $st.Read($buf, $o, $n - $o)
+            if ($r -le 0) { throw 'connessione chiusa dal resolver' }
+            $o += $r
+        }
+        return ,$buf
+    }
+
+    function Invoke-AlgoQuery {
+        param($st, [string]$name, [int]$qt)
+        $q = New-AlgoQuery $name $qt
+        $st.Write($q, 0, $q.Length); $st.Flush()
+        for ($k = 0; $k -lt 3; $k++) {
+            $lh = Read-AlgoBytes $st 2
+            $len = ([int]$lh[0] -shl 8) -bor [int]$lh[1]
+            if ($len -lt 12) { throw 'risposta troppo corta' }
+            $rs = Read-AlgoBytes $st $len
+            if ($rs[0] -eq $q[2] -and $rs[1] -eq $q[3]) {
+                return [pscustomobject]@{
+                    rc = ([int]$rs[3] -band 15)
+                    ad = (([int]$rs[3] -band 32) -ne 0)
+                    an = (([int]$rs[6] -shl 8) -bor [int]$rs[7])
+                }
+            }
+        }
+        throw 'risposta con ID diverso'
+    }
+
+    function Open-AlgoConn {
+        param([string]$ip, [int]$port, [string]$sni, [bool]$tls)
+        $ipo = [System.Net.IPAddress]::Parse($ip)
+        $tcp = New-Object System.Net.Sockets.TcpClient($ipo.AddressFamily)
+        $ar = $tcp.BeginConnect($ipo, $port, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne(4000, $false)) { $tcp.Close(); throw 'connessione scaduta' }
+        $tcp.EndConnect($ar)
+        $tcp.ReceiveTimeout = 6000; $tcp.SendTimeout = 6000
+        $st = $tcp.GetStream()
+        if ($tls) {
+            $ssl = New-Object System.Net.Security.SslStream($st, $false)
+            $th = $sni; if (-not $th) { $th = $ip }
+            $ssl.AuthenticateAsClient($th, $null, [System.Security.Authentication.SslProtocols]::Tls12, $false)
+            $ssl.ReadTimeout = 6000; $ssl.WriteTimeout = 6000
+            $st = $ssl
+        }
+        return [pscustomobject]@{ Tcp = $tcp; St = $st }
+    }
+
+    # Giudizio per un algoritmo: ok | no | anomalo | servfail | nd
+    function Get-AlgoVerdict {
+        param($t, $st)
+        $a = $null; $why = ''
+        try { $a = Invoke-AlgoQuery $st $t.ok $t.qt } catch { $why = $_.Exception.Message }
+        if ($null -eq $a) { return @{ v = 'nd'; d = "nessuna risposta ($why)" } }
+        if ($a.rc -eq 2) { return @{ v = 'servfail'; d = 'SERVFAIL sulla zona valida: il resolver la rifiuta' } }
+        if ($a.rc -ne 0 -or $a.an -lt 1) { return @{ v = 'nd'; d = "risposta inattesa (RCODE $($a.rc), $($a.an) record)" } }
+        $b = $null
+        if ($t.bad) { try { $b = Invoke-AlgoQuery $st $t.bad $t.qt } catch {} }
+        $bTxt = ''; $bRej = $false
+        if ($null -ne $b) {
+            if ($b.rc -eq 2) { $bRej = $true; $bTxt = '; zona con firma falsa respinta (SERVFAIL)' }
+            else { $bTxt = "; zona con firma falsa NON respinta (RCODE $($b.rc))" }
+        }
+        if ($a.ad) {
+            if ($null -ne $b -and -not $bRej) { return @{ v = 'anomalo'; d = "AD=1 sulla zona valida$bTxt" } }
+            return @{ v = 'ok'; d = "AD=1: validato$bTxt" }
+        }
+        return @{ v = 'no'; d = "risposta senza AD: algoritmo non validato, zona trattata come non firmata$bTxt" }
+    }
+
+    function Test-AlgoRow {
+        param($name, $ip, $port, $sni, $tls, $kind)
+        $row = @{ n = $name; ip = $ip; kind = $kind; r = @{}; d = @{}; err = '' }
+        $con = $null
+        try {
+            $con = Open-AlgoConn $ip $port $sni $tls
+            $ctl = $null
+            try { $ctl = Invoke-AlgoQuery $con.St '.' 6 } catch {}
+            if ($null -eq $ctl) { throw 'nessuna risposta alla query di controllo' }
+            if ($ctl.rc -ne 0) { throw "controllo sulla radice con RCODE $($ctl.rc)" }
+            $noval = (-not $ctl.ad)
+            foreach ($t in $tests) {
+                if ($noval) {
+                    $row.r[$t.id] = 'noval'
+                    $row.d[$t.id] = 'la query di controllo sulla radice non ha il flag AD: il resolver non valida DNSSEC'
+                    continue
+                }
+                $v = Get-AlgoVerdict $t $con.St
+                $row.r[$t.id] = $v.v; $row.d[$t.id] = $v.d
+            }
+            if ((-not $noval) -and $row.r['ed25519'] -eq 'no' -and $row.r['p384'] -ne 'ok') {
+                $row.r['ed25519'] = 'nd'
+                $row.d['ed25519'] = 'la zona di prova Ed25519 sta sotto una zona P-384: senza P-384 non e verificabile'
+            }
+        } catch {
+            $row.err = ($_.Exception.Message -replace '[^A-Za-z0-9 .:/_()-]', '')
+            foreach ($t in $tests) {
+                if (-not $row.r.ContainsKey($t.id)) { $row.r[$t.id] = 'nd'; $row.d[$t.id] = 'resolver non raggiungibile: ' + $row.err }
+            }
+        } finally {
+            if ($null -ne $con) { try { $con.Tcp.Close() } catch {} }
+        }
+        return $row
+    }
+
+    # Resolver di service.conf (stessa lettura dell'Upstream Radar): uno per fornitore, IPv4 preferito
+    $groups = New-Object 'System.Collections.Generic.List[object]'
+    $lastName = ''
+    foreach ($ln in (Get-Content -LiteralPath $svcConf -ErrorAction Stop)) {
+        $tr = $ln.Trim()
+        if ($tr -match 'NOME RESOLVER:\s*(.*)') { $lastName = $matches[1].Trim() }
+        elseif ($tr.StartsWith('#')) { $lastName = '' }
+        elseif ($tr -match 'forward-addr:\s*(\S+?)@(\d+)(?:#(\S+))?') {
+            $ip = $matches[1]; $port = [int]$matches[2]; $sni = $matches[3]
+            $key = $lastName; if (-not $key) { $key = $sni }; if (-not $key) { $key = $ip }
+            $g = $null
+            foreach ($x in $groups) { if ($x.key -eq $key) { $g = $x; break } }
+            if ($null -eq $g) { $groups.Add(@{ key = $key; ip = $ip; port = $port; sni = $sni }) }
+            elseif ($g.ip.Contains(':') -and -not $ip.Contains(':')) { $g.ip = $ip; $g.port = $port; $g.sni = $sni }
+        }
+    }
+
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    $rows.Add((Test-AlgoRow 'Bunker locale' '127.0.0.1' 53 '' $false 'local'))
+    foreach ($g in $groups) { $rows.Add((Test-AlgoRow $g.key $g.ip $g.port $g.sni $true 'dot')) }
+    $out = @{ t = (Get-Date).ToString('s'); rows = $rows.ToArray() }
+    ($out | ConvertTo-Json -Depth 6 -Compress)
+}
+
+function Get-AlgoResponseJson {
+    param([switch]$Force)
+    $st = $script:AlgoState
+    $now = Get-Date
+
+    # 1) Raccoglie un test concluso (o scarta uno bloccato da troppo tempo)
+    if ($null -ne $st.Handle) {
+        if ($st.Handle.IsCompleted) {
+            try {
+                $res = $st.Ps.EndInvoke($st.Handle)
+                $txt = [string](@($res)[-1])
+                if (($txt -match '^\s*\{') -and ($txt -match '"rows"')) {
+                    $st.Json = $txt.Trim(); $st.Ts = Get-Date; $st.Err = ''
+                } else {
+                    $st.Err = 'risposta non valida dal test'
+                }
+            } catch {
+                $st.Err = 'errore del test'
+                Write-DashLog "Test algoritmi DNSSEC: errore: $($_.Exception.Message)"
+            }
+            try { $st.Ps.Dispose() } catch {}
+            $st.Ps = $null; $st.Handle = $null
+        } elseif (($now - $st.Started).TotalSeconds -gt 240) {
+            try { [void]$st.Ps.BeginStop($null, $null) } catch {}
+            $st.Ps = $null; $st.Handle = $null; $st.Err = 'timeout del test'
+        }
+    }
+
+    # 2) Avvia un nuovo test se non c'e' ancora un risultato o se ha piu' di 6 ore (o se richiesto dal pulsante)
+    $ageH = 1000000.0
+    if ($st.Json) { $ageH = ($now - $st.Ts).TotalHours }
+    $minGap = 300
+    if ($Force) { $minGap = 30 }
+    if (($null -eq $st.Handle) -and (($ageH -gt $script:AlgoMaxAgeH) -or $Force) -and (($now - $st.LastRun).TotalSeconds -gt $minGap)) {
+        try {
+            $st.LastRun = $now
+            $ps = [powershell]::Create()
+            [void]$ps.AddScript($script:AlgoWorker).AddArgument($SvcConf)
+            $st.Ps = $ps
+            $st.Started = $now
+            $st.Handle = $ps.BeginInvoke()
+        } catch {
+            $st.Err = 'avvio del test fallito'
+            Write-DashLog "Test algoritmi DNSSEC: avvio fallito: $($_.Exception.Message)"
+        }
+    }
+
+    # 3) Risposta immediata al browser: ultimo risultato in cache (anche vecchio) e stato del test
+    $run = 'false'
+    if ($null -ne $st.Handle) { $run = 'true' }
+    $errEsc = ([string]$st.Err) -replace '[^A-Za-z0-9 .:/_-]', ''
+    $dataPart = 'null'; $ageS = -1
+    if ($st.Json) { $dataPart = $st.Json; $ageS = [int](($now - $st.Ts).TotalSeconds) }
+    return ('{"running":' + $run + ',"age":' + $ageS + ',"err":"' + $errEsc + '","data":' + $dataPart + '}')
 }
 
 # === FIX5 HTTP LIFECYCLE SAFE ===
@@ -13262,6 +13561,32 @@ try {
                 $response.ContentType = "application/json; charset=utf-8"
                 $response.Headers.Add("Cache-Control", "no-store")
                 $response.StatusCode = $flStatus
+                $response.ContentLength64 = $buffer.Length
+                Write-HttpResponseSafe $response $buffer
+            } elseif ($request.Url.AbsolutePath -eq "/api/fleet-algo" -and $request.HttpMethod -eq "GET") {
+                # Test algoritmi DNSSEC dei resolver (solo lettura/avvio test). Stesse difese di /api/fleet:
+                # header custom (blocca le richieste cross-site) e controllo Host/Origin (anti DNS-rebinding).
+                $alStatus = 403
+                $alBody   = '{"ok":false}'
+                try {
+                    $hdrOk  = ([string]$request.Headers["X-Bunker-Fleet"] -eq "1")
+                    $hostOk = (@("127.0.0.1:$Port", "localhost:$Port") -contains [string]$request.UserHostName)
+                    $origHdr = [string]$request.Headers["Origin"]
+                    $origOk = ([string]::IsNullOrEmpty($origHdr) -or (@("http://127.0.0.1:$Port", "http://localhost:$Port") -contains $origHdr))
+                    if ($hdrOk -and $hostOk -and $origOk) {
+                        $alForce = ([string]$request.Url.Query -match '(^|[?&])run=1')
+                        $alBody   = Get-AlgoResponseJson -Force:$alForce
+                        $alStatus = 200
+                    }
+                } catch {
+                    $alStatus = 500
+                    $alBody   = '{"ok":false}'
+                    Write-DashLog "Errore in /api/fleet-algo: $($_.Exception.Message)"
+                }
+                $buffer = [System.Text.Encoding]::UTF8.GetBytes($alBody)
+                $response.ContentType = "application/json; charset=utf-8"
+                $response.Headers.Add("Cache-Control", "no-store")
+                $response.StatusCode = $alStatus
                 $response.ContentLength64 = $buffer.Length
                 Write-HttpResponseSafe $response $buffer
             } elseif ($request.Url.AbsolutePath -eq "/fleet" -or $request.Url.AbsolutePath -eq "/fleet/") {
