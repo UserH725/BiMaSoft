@@ -6142,6 +6142,188 @@ $HtmlPageLight = @'
   @keyframes boxIn { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
   .restart-progress-pct { margin-top: 10px; font-size: 0.85em; color: var(--dim); letter-spacing: 0.5px; font-variant-numeric: tabular-nums; }
   @media (prefers-reduced-motion: reduce) { .restart-progress-fill, .restart-overlay.active, .restart-overlay.active .restart-overlay-box { animation: none; } }
+
+  /* === INTESTAZIONE COMUNE Light / Pro / Flotta: stesso aspetto della Pro (variabili locali, non toccano il resto della pagina) === */
+  .header-container, .button-row {
+    --border-strong: rgba(255,255,255,0.12);
+    --green-bright: #3ddc84; --red-bright: #ff5c5c; --amber-bright: #ffb300; --purple: #b388ff;
+    --teal-bright: #2dd4bf; --cyan-bright: #22d3ee;
+    --radius: 12px; --radius-sm: 8px;
+    --shadow-card: 0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 32px rgba(0,0,0,0.45);
+    font-size: 16px;
+  }
+  .clock-time { font-family: var(--font-mono); }
+  .header-container .sub { margin-top: 0; }
+  .header-container {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+    margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .clock-box {
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    padding: 10px 20px; text-align: right; box-shadow: var(--shadow-card); flex-shrink: 0;
+  }
+  .clock-time {
+    font-size: 1.9em; font-weight: bold; color: var(--accent); line-height: 1.1;
+    letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
+  }
+  .clock-date {
+    font-family: var(--font-ui); font-size: 0.78em; color: var(--dim); margin-top: 3px;
+    text-transform: capitalize; letter-spacing: 0.04em;
+  }
+
+  @keyframes shimmer {
+    0% { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
+
+  .header-container h1 {
+    font-family: var(--font-ui);
+    font-size: 1.55em; margin: 0 0 6px 0; font-weight: 700; letter-spacing: 0.01em; line-height: 1.25;
+    background: linear-gradient(90deg, var(--accent) 0%, #ffffff 30%, #cfe8ff 50%, #ffffff 70%, var(--accent) 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    display: inline-block;
+    animation: shimmer 4s linear infinite;
+  }
+  .header-container .sub { font-family: var(--font-ui); color: var(--dim); font-size: 0.84em; line-height: 1.5; margin-bottom: 12px; }
+
+/* ---------- Barra pulsanti ---------- */
+  .button-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px; margin-bottom: 20px; box-shadow: var(--shadow-card);
+  }
+  
+  /* RISOLVE IL PROBLEMA DEGLI SPAZI IRREGOLARI: nasconde gli span vuoti */
+  .button-row-status:empty { display: none; }
+  .button-row-status { font-family: var(--font-ui); font-size: 0.85em; margin: 0 4px; flex: 1 1 100%; text-align: center; }
+
+/* ---------- Stile Base Pulsanti (Premium Glassmorphism) ---------- */
+  .btn-action {
+    flex: 1 1 auto; 
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 12px 18px; 
+    font-family: var(--font-ui); font-size: 0.86em; font-weight: 600; letter-spacing: 0.03em;
+    border-radius: var(--radius-sm); cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); /* Transizione ancora pi vellutata */
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    white-space: nowrap; backdrop-filter: blur(8px);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6); /* Fa risaltare il testo e le emoji */
+  }
+  .btn-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn-action:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(60%); transform: none; box-shadow: none; }
+  .btn-action:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn-action:active:not(:disabled) { transform: translateY(0); box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
+
+  /*  AMBER (Riavvia Dashboard) */
+  .btn-amber {
+    background: linear-gradient(180deg, rgba(211,84,0,0.18) 0%, rgba(211,84,0,0.05) 100%);
+    border: 1px solid rgba(255,179,0,0.25);
+    border-top-color: rgba(255,179,0,0.5); /* Luce riflessa dall'alto */
+    color: var(--amber-bright);
+  }
+  .btn-amber:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(211,84,0,0.28) 0%, rgba(211,84,0,0.1) 100%);
+    border-color: rgba(255,179,0,0.5);
+    box-shadow: 0 6px 20px rgba(211,84,0,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff; /* Il testo diventa bianco ottico all'hover */
+  }
+
+  /*  BLUE (Riavvia Unbound) */
+  .btn-blue {
+    background: linear-gradient(180deg, rgba(79,179,255,0.18) 0%, rgba(79,179,255,0.05) 100%);
+    border: 1px solid rgba(79,179,255,0.25);
+    border-top-color: rgba(79,179,255,0.5);
+    color: var(--accent);
+  }
+  .btn-blue:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(79,179,255,0.28) 0%, rgba(79,179,255,0.1) 100%);
+    border-color: rgba(79,179,255,0.5);
+    box-shadow: 0 6px 20px rgba(79,179,255,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  PURPLE (Riavvia Manager) */
+  .btn-purple {
+    background: linear-gradient(180deg, rgba(179,136,255,0.18) 0%, rgba(179,136,255,0.05) 100%);
+    border: 1px solid rgba(179,136,255,0.25);
+    border-top-color: rgba(179,136,255,0.5);
+    color: var(--purple);
+  }
+  .btn-purple:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(179,136,255,0.28) 0%, rgba(179,136,255,0.1) 100%);
+    border-color: rgba(179,136,255,0.5);
+    box-shadow: 0 6px 20px rgba(179,136,255,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  GREEN (Forza Aggiornamento RPZ) */
+  .btn-green {
+    background: linear-gradient(180deg, rgba(61,220,132,0.18) 0%, rgba(61,220,132,0.05) 100%);
+    border: 1px solid rgba(61,220,132,0.25);
+    border-top-color: rgba(61,220,132,0.5);
+    color: var(--green-bright);
+  }
+  .btn-green:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(61,220,132,0.28) 0%, rgba(61,220,132,0.1) 100%);
+    border-color: rgba(61,220,132,0.5);
+    box-shadow: 0 6px 20px rgba(61,220,132,0.2), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  RED (Aggiorna Dash) */
+  .btn-red {
+    background: linear-gradient(180deg, rgba(255,92,92,0.18) 0%, rgba(255,92,92,0.05) 100%);
+    border: 1px solid rgba(255,92,92,0.25);
+    border-top-color: rgba(255,92,92,0.5);
+    color: var(--red-bright);
+  }
+  .btn-red:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(255,92,92,0.28) 0%, rgba(255,92,92,0.1) 100%);
+    border-color: rgba(255,92,92,0.5);
+    box-shadow: 0 6px 20px rgba(255,92,92,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  TEAL (Aggiorna Componenti: Dashboard + Engine/BAT/service.conf via Manager) */
+  .btn-teal {
+    background: linear-gradient(180deg, rgba(45,212,191,0.18) 0%, rgba(45,212,191,0.05) 100%);
+    border: 1px solid rgba(45,212,191,0.25);
+    border-top-color: rgba(45,212,191,0.5);
+    color: var(--teal-bright);
+  }
+  .btn-teal:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(45,212,191,0.28) 0%, rgba(45,212,191,0.1) 100%);
+    border-color: rgba(45,212,191,0.5);
+    box-shadow: 0 6px 20px rgba(45,212,191,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  CYAN (Toggle DNS scheda di rete) */
+  .btn-cyan {
+    background: linear-gradient(180deg, rgba(34,211,238,0.18) 0%, rgba(34,211,238,0.05) 100%);
+    border: 1px solid rgba(34,211,238,0.25);
+    border-top-color: rgba(34,211,238,0.5);
+    color: var(--cyan-bright);
+  }
+  .btn-cyan:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(34,211,238,0.28) 0%, rgba(34,211,238,0.1) 100%);
+    border-color: rgba(34,211,238,0.5);
+    box-shadow: 0 6px 20px rgba(34,211,238,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /* === NAVIGAZIONE COMUNE Light / Pro / Flotta: stessa riga pulsanti, il tab della pagina corrente e' evidenziato === */
+  .btn-nav { flex: 0 0 auto; text-decoration: none; }
+  .btn-nav.cur, .btn-nav.cur:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(79,179,255,0.42) 0%, rgba(79,179,255,0.16) 100%);
+    border-color: rgba(79,179,255,0.75); border-top-color: rgba(79,179,255,0.95);
+    color: #ffffff; box-shadow: 0 0 0 1px rgba(79,179,255,0.25), inset 0 -2px 0 var(--accent);
+    cursor: default; transform: none; pointer-events: none;
+  }
+  .nav-sep { flex: 0 0 1px; align-self: stretch; margin: 0 2px; background: var(--border-strong); }
+  body { padding-top: 24px; padding-left: 28px; padding-right: 28px; }
 </style>
 </head>
 <body>
@@ -6157,19 +6339,37 @@ $HtmlPageLight = @'
   </div>
 </div>
 <div class="wrap">
-  <header>
-    <div>
-      <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</h1>
-      <div class="sub" id="sub">Connessione al Bunker in corso...</div>
-    </div>
-    <div class="top-actions">
-      <span class="badge wait" id="engBadge"><span class="dot"></span><span id="engText">IN ATTESA</span></span>
-      <button type="button" class="btn-pro btn-reset" id="btnResetLight" title="Svuota lo storico dei due indicatori e riparte da zero, come alla prima accensione">&#128465;&#65039; Azzera storico</button>
-      <button type="button" class="btn-pro btn-line" id="btnForceLine" title="Avvia subito il test di velocit&agrave; reale della linea (download, poi upload: circa 15 secondi, occupa tutta la banda)">&#128225; Misura linea ora</button>
-      <button type="button" class="btn-pro btn-restart" id="btnRestartLight" title="Riavvia la Dashboard (la pagina si ricarica da sola)">&#128260; Riavvia Dashboard</button>
-      <a class="btn-pro" href="/pro" title="Apri la dashboard completa">&#128295; Versione Pro &rarr;</a>
-    </div>
-  </header>
+<div class="header-container">
+  <div>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</h1>
+    <div class="sub" id="sub">Connessione al Bunker in corso...</div>
+  </div>
+  <div class="clock-box">
+    <div class="clock-time" id="clockTime">--:--:--</div>
+    <div class="clock-date" id="clockDate">-----------------</div>
+  </div>
+</div>
+
+<div class="button-row" id="buttonRow">
+  <a href="/" id="btnGoLight" class="btn-action btn-blue btn-nav cur" aria-current="page" title="Dashboard Light con i due indicatori">&#128161; Light</a>
+  <a href="/pro" id="btnGoPro" class="btn-action btn-blue btn-nav" title="Dashboard Pro completa">&#128295; Pro</a>
+  <a href="/fleet" id="btnGoFleet" class="btn-action btn-blue btn-nav" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
+  <span class="nav-sep" aria-hidden="true"></span>
+  <button type="button" class="btn-action btn-amber" id="btnRestartLight" title="Riavvia la Dashboard (la pagina si ricarica da sola)">&#128260; Riavvia Dashboard</button>
+  <button type="button" class="btn-action btn-blue" id="btnForceLine" title="Avvia subito il test di velocit&agrave; reale della linea (download, poi upload: circa 15 secondi, occupa tutta la banda)">&#128225; Misura linea ora</button>
+  <button type="button" class="btn-action btn-red" id="btnResetLight" title="Svuota lo storico dei due indicatori e riparte da zero, come alla prima accensione">&#128465;&#65039; Azzera storico</button>
+  <span class="badge wait" style="margin-left:auto" id="engBadge"><span class="dot"></span><span id="engText">IN ATTESA</span></span>
+</div>
+<script>
+(function () {
+  function tick() {
+    var n = new Date(), t = document.getElementById('clockTime'), d = document.getElementById('clockDate');
+    if (t) t.textContent = n.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    if (d) d.textContent = n.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+  tick(); setInterval(tick, 1000);
+})();
+</script>
 
 <div class="netstrip" id="netStrip">
   <div class="ns-info">
@@ -7758,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8628,6 +8828,16 @@ $HtmlPage = @'
   .ga-ti { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; transition: transform 0.5s cubic-bezier(0.22, 0.8, 0.3, 1), opacity 0.5s ease; }
   .ga-ti svg { display: block; width: 12px; height: 12px; overflow: visible; }
   @media (prefers-reduced-motion: reduce) { .ga-ti { transition: none; } }
+
+  /* === NAVIGAZIONE COMUNE Light / Pro / Flotta: stessa riga pulsanti, il tab della pagina corrente e' evidenziato === */
+  .btn-nav { flex: 0 0 auto; text-decoration: none; }
+  .btn-nav.cur, .btn-nav.cur:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(79,179,255,0.42) 0%, rgba(79,179,255,0.16) 100%);
+    border-color: rgba(79,179,255,0.75); border-top-color: rgba(79,179,255,0.95);
+    color: #ffffff; box-shadow: 0 0 0 1px rgba(79,179,255,0.25), inset 0 -2px 0 var(--accent);
+    cursor: default; transform: none; pointer-events: none;
+  }
+  .nav-sep { flex: 0 0 1px; align-self: stretch; margin: 0 2px; background: var(--border-strong); }
 </style>
 </head>
 <body>
@@ -8639,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.1 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -8649,10 +8859,10 @@ $HtmlPage = @'
 </div>
 
 <div class="button-row" id="buttonRow">
-  <a href="/" id="btnGoLight" class="btn-action btn-blue" style="text-decoration:none; color:inherit;" title="Torna alla versione Light con i due indicatori">
-    &#8592; Versione Light
-  </a>
-  <a href="/fleet" class="btn-action btn-blue" style="text-decoration:none; color:inherit;" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
+  <a href="/" id="btnGoLight" class="btn-action btn-blue btn-nav" title="Dashboard Light con i due indicatori">&#128161; Light</a>
+  <a href="/pro" id="btnGoPro" class="btn-action btn-blue btn-nav cur" aria-current="page" title="Dashboard Pro completa">&#128295; Pro</a>
+  <a href="/fleet" id="btnGoFleet" class="btn-action btn-blue btn-nav" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
+  <span class="nav-sep" aria-hidden="true"></span>
   <button id="btnRestart" onclick="confirmRestart()" class="btn-action btn-amber" title="Riavvia la Dashboard ed esegui la verifica della porta">
     &#128260; Riavvia Dashboard
   </button>
@@ -11586,20 +11796,219 @@ $HtmlFleet = @'
   .ver.diff { color: var(--amber); }
   .foot { color: var(--dim); font-size: 12px; margin-top: 14px; }
   svg text { fill: #8497ab; font-family: var(--font-ui); font-size: 11px; }
+
+  /* === INTESTAZIONE COMUNE Light / Pro / Flotta: stesso aspetto della Pro (variabili locali, non toccano il resto della pagina) === */
+  .header-container, .button-row {
+    --border-strong: rgba(255,255,255,0.12);
+    --green-bright: #3ddc84; --red-bright: #ff5c5c; --amber-bright: #ffb300; --purple: #b388ff;
+    --teal-bright: #2dd4bf; --cyan-bright: #22d3ee;
+    --radius: 12px; --radius-sm: 8px;
+    --shadow-card: 0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 32px rgba(0,0,0,0.45);
+    font-size: 16px;
+  }
+  .clock-time { font-family: var(--font-mono); }
+  .header-container .sub { margin-top: 0; }
+  .header-container {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+    margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .clock-box {
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    padding: 10px 20px; text-align: right; box-shadow: var(--shadow-card); flex-shrink: 0;
+  }
+  .clock-time {
+    font-size: 1.9em; font-weight: bold; color: var(--accent); line-height: 1.1;
+    letter-spacing: 0.04em; font-variant-numeric: tabular-nums;
+  }
+  .clock-date {
+    font-family: var(--font-ui); font-size: 0.78em; color: var(--dim); margin-top: 3px;
+    text-transform: capitalize; letter-spacing: 0.04em;
+  }
+
+  @keyframes shimmer {
+    0% { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
+
+  .header-container h1 {
+    font-family: var(--font-ui);
+    font-size: 1.55em; margin: 0 0 6px 0; font-weight: 700; letter-spacing: 0.01em; line-height: 1.25;
+    background: linear-gradient(90deg, var(--accent) 0%, #ffffff 30%, #cfe8ff 50%, #ffffff 70%, var(--accent) 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    display: inline-block;
+    animation: shimmer 4s linear infinite;
+  }
+  .header-container .sub { font-family: var(--font-ui); color: var(--dim); font-size: 0.84em; line-height: 1.5; margin-bottom: 12px; }
+
+/* ---------- Barra pulsanti ---------- */
+  .button-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px; margin-bottom: 20px; box-shadow: var(--shadow-card);
+  }
+  
+  /* RISOLVE IL PROBLEMA DEGLI SPAZI IRREGOLARI: nasconde gli span vuoti */
+  .button-row-status:empty { display: none; }
+  .button-row-status { font-family: var(--font-ui); font-size: 0.85em; margin: 0 4px; flex: 1 1 100%; text-align: center; }
+
+/* ---------- Stile Base Pulsanti (Premium Glassmorphism) ---------- */
+  .btn-action {
+    flex: 1 1 auto; 
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 12px 18px; 
+    font-family: var(--font-ui); font-size: 0.86em; font-weight: 600; letter-spacing: 0.03em;
+    border-radius: var(--radius-sm); cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); /* Transizione ancora pi vellutata */
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    white-space: nowrap; backdrop-filter: blur(8px);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6); /* Fa risaltare il testo e le emoji */
+  }
+  .btn-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn-action:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(60%); transform: none; box-shadow: none; }
+  .btn-action:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn-action:active:not(:disabled) { transform: translateY(0); box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
+
+  /*  AMBER (Riavvia Dashboard) */
+  .btn-amber {
+    background: linear-gradient(180deg, rgba(211,84,0,0.18) 0%, rgba(211,84,0,0.05) 100%);
+    border: 1px solid rgba(255,179,0,0.25);
+    border-top-color: rgba(255,179,0,0.5); /* Luce riflessa dall'alto */
+    color: var(--amber-bright);
+  }
+  .btn-amber:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(211,84,0,0.28) 0%, rgba(211,84,0,0.1) 100%);
+    border-color: rgba(255,179,0,0.5);
+    box-shadow: 0 6px 20px rgba(211,84,0,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff; /* Il testo diventa bianco ottico all'hover */
+  }
+
+  /*  BLUE (Riavvia Unbound) */
+  .btn-blue {
+    background: linear-gradient(180deg, rgba(79,179,255,0.18) 0%, rgba(79,179,255,0.05) 100%);
+    border: 1px solid rgba(79,179,255,0.25);
+    border-top-color: rgba(79,179,255,0.5);
+    color: var(--accent);
+  }
+  .btn-blue:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(79,179,255,0.28) 0%, rgba(79,179,255,0.1) 100%);
+    border-color: rgba(79,179,255,0.5);
+    box-shadow: 0 6px 20px rgba(79,179,255,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  PURPLE (Riavvia Manager) */
+  .btn-purple {
+    background: linear-gradient(180deg, rgba(179,136,255,0.18) 0%, rgba(179,136,255,0.05) 100%);
+    border: 1px solid rgba(179,136,255,0.25);
+    border-top-color: rgba(179,136,255,0.5);
+    color: var(--purple);
+  }
+  .btn-purple:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(179,136,255,0.28) 0%, rgba(179,136,255,0.1) 100%);
+    border-color: rgba(179,136,255,0.5);
+    box-shadow: 0 6px 20px rgba(179,136,255,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  GREEN (Forza Aggiornamento RPZ) */
+  .btn-green {
+    background: linear-gradient(180deg, rgba(61,220,132,0.18) 0%, rgba(61,220,132,0.05) 100%);
+    border: 1px solid rgba(61,220,132,0.25);
+    border-top-color: rgba(61,220,132,0.5);
+    color: var(--green-bright);
+  }
+  .btn-green:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(61,220,132,0.28) 0%, rgba(61,220,132,0.1) 100%);
+    border-color: rgba(61,220,132,0.5);
+    box-shadow: 0 6px 20px rgba(61,220,132,0.2), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  RED (Aggiorna Dash) */
+  .btn-red {
+    background: linear-gradient(180deg, rgba(255,92,92,0.18) 0%, rgba(255,92,92,0.05) 100%);
+    border: 1px solid rgba(255,92,92,0.25);
+    border-top-color: rgba(255,92,92,0.5);
+    color: var(--red-bright);
+  }
+  .btn-red:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(255,92,92,0.28) 0%, rgba(255,92,92,0.1) 100%);
+    border-color: rgba(255,92,92,0.5);
+    box-shadow: 0 6px 20px rgba(255,92,92,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  TEAL (Aggiorna Componenti: Dashboard + Engine/BAT/service.conf via Manager) */
+  .btn-teal {
+    background: linear-gradient(180deg, rgba(45,212,191,0.18) 0%, rgba(45,212,191,0.05) 100%);
+    border: 1px solid rgba(45,212,191,0.25);
+    border-top-color: rgba(45,212,191,0.5);
+    color: var(--teal-bright);
+  }
+  .btn-teal:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(45,212,191,0.28) 0%, rgba(45,212,191,0.1) 100%);
+    border-color: rgba(45,212,191,0.5);
+    box-shadow: 0 6px 20px rgba(45,212,191,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /*  CYAN (Toggle DNS scheda di rete) */
+  .btn-cyan {
+    background: linear-gradient(180deg, rgba(34,211,238,0.18) 0%, rgba(34,211,238,0.05) 100%);
+    border: 1px solid rgba(34,211,238,0.25);
+    border-top-color: rgba(34,211,238,0.5);
+    color: var(--cyan-bright);
+  }
+  .btn-cyan:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(34,211,238,0.28) 0%, rgba(34,211,238,0.1) 100%);
+    border-color: rgba(34,211,238,0.5);
+    box-shadow: 0 6px 20px rgba(34,211,238,0.25), inset 0 1px 0 rgba(255,255,255,0.15);
+    color: #ffffff;
+  }
+
+  /* === NAVIGAZIONE COMUNE Light / Pro / Flotta: stessa riga pulsanti, il tab della pagina corrente e' evidenziato === */
+  .btn-nav { flex: 0 0 auto; text-decoration: none; }
+  .btn-nav.cur, .btn-nav.cur:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(79,179,255,0.42) 0%, rgba(79,179,255,0.16) 100%);
+    border-color: rgba(79,179,255,0.75); border-top-color: rgba(79,179,255,0.95);
+    color: #ffffff; box-shadow: 0 0 0 1px rgba(79,179,255,0.25), inset 0 -2px 0 var(--accent);
+    cursor: default; transform: none; pointer-events: none;
+  }
+  .nav-sep { flex: 0 0 1px; align-self: stretch; margin: 0 2px; background: var(--border-strong); }
+  body { padding-top: 24px; padding-left: 28px; padding-right: 28px; }
 </style>
 </head>
 <body>
-<div class="top">
+<div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER - FLOTTA PC</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - FLOTTA PC</h1>
     <div class="sub" id="status">Caricamento...</div>
   </div>
-  <div class="nav">
-    <a href="/pro">&#8592; Dashboard Pro</a>
-    <a href="/">Versione Light</a>
-    <button id="btnReload" type="button">&#128260; Aggiorna</button>
+  <div class="clock-box">
+    <div class="clock-time" id="clockTime">--:--:--</div>
+    <div class="clock-date" id="clockDate">-----------------</div>
   </div>
 </div>
+
+<div class="button-row" id="buttonRow">
+  <a href="/" id="btnGoLight" class="btn-action btn-blue btn-nav" title="Dashboard Light con i due indicatori">&#128161; Light</a>
+  <a href="/pro" id="btnGoPro" class="btn-action btn-blue btn-nav" title="Dashboard Pro completa">&#128295; Pro</a>
+  <a href="/fleet" id="btnGoFleet" class="btn-action btn-blue btn-nav cur" aria-current="page" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
+  <span class="nav-sep" aria-hidden="true"></span>
+  <button id="btnReload" type="button" class="btn-action btn-blue" title="Ricarica i dati della flotta">&#128260; Aggiorna</button>
+</div>
+<script>
+(function () {
+  function tick() {
+    var n = new Date(), t = document.getElementById('clockTime'), d = document.getElementById('clockDate');
+    if (t) t.textContent = n.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    if (d) d.textContent = n.toLocaleDateString('it-IT', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+  tick(); setInterval(tick, 1000);
+})();
+</script>
 <div id="banner"></div>
 <div id="app"></div>
 <div class="foot">Un report arriva ogni 2 ore da ciascun PC e copre le 2 ore precedenti. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Giorni e fasce orarie sul fuso Europe/Rome; fascia lavorativa = lun-ven 08-20.</div>
@@ -13662,7 +14071,11 @@ try {
                 $response.ContentLength64 = $buffer.Length
                 Write-HttpResponseSafe $response $buffer
             } elseif ($request.Url.AbsolutePath -eq "/fleet" -or $request.Url.AbsolutePath -eq "/fleet/") {
-                $buffer = [System.Text.Encoding]::UTF8.GetBytes($HtmlFleet)
+                if (Test-WantsShell $request) {
+                    $buffer = [System.Text.Encoding]::UTF8.GetBytes($HtmlShell)
+                } else {
+                    $buffer = [System.Text.Encoding]::UTF8.GetBytes($HtmlFleet)
+                }
                 $response.ContentType = "text/html; charset=utf-8"
                 $response.Headers.Add("Cache-Control", "no-store")
                 $response.ContentLength64 = $buffer.Length
