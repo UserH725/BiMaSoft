@@ -60,7 +60,8 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1170.2"
+set "LOCAL_VER=1171.0"
+:: [v1171.0] SEGNALE ONLINE AL BOOT: subito dopo il DNS bootstrap anticipato, quando la rete e gia verificata, :ONLINE_PING invia alla dashboard flotta un evento di tipo online (solo flotta, niente Telegram). Cosi si vede che il PC e acceso e in rete anche se il boot si blocca prima dell evento boot finale. Non viene inviato dal task --scheduled. Non viene accodato se l invio fallisce (FLEET_NOQUEUE) e non tocca il DNS: resta su 1.1.1.1 e 9.9.9.9 fino al ripristino normale. Spento se UB_FLEET_ENABLE o UB_FLEET_EVENTS non sono 1. Solo codice aggiunto: nessuna riga esistente e stata modificata tranne questo numero di versione.
 :: [v1170.2] SEGNALE DI VITA AD OGNI GIRO ABUSE.CH: quando URLhaus e ThreatFox risultano entrambe invariate :ABUSECH_NOTIFY non esce piu in silenzio ma invia alla dashboard flotta un evento abuse con stato invariata (:ABU_FLEET_PING), senza messaggio Telegram. Il segnale non viene accodato se l invio fallisce (FLEET_NOQUEUE).
 :: [v1170.0] DASHBOARD FLOTTA: il report biorario e gli eventi di zone RPZ, abuse.ch, watcher DNS e avvio vengono inviati a un secondo proxy Google Apps Script per la dashboard multi PC (salute DNS, stato del PC, eta e dimensione delle liste RPZ, latenza upstream, offset NTP); se il proxy non risponde gli eventi finiscono in fleet_queue.jsonl e vengono reinviati al report successivo. Interruttori UB_FLEET_ENABLE, UB_FLEET_ENV e UB_FLEET_EVENTS in cima al file, con UB_FLEET_ENABLE a 0 non parte nulla. Solo codice aggiunto: nessuna riga esistente e stata modificata tranne questo numero di versione.
 :: [v1157.0] AVVIO CHE NON RESTA PIU FERMO SUL LOCK: se all avvio (o nel task --scheduled) esiste il lock ub_manager.lock, il BAT ferma SUBITO, senza aspettare, tutti i task pianificati in background (schtasks /end sui task biorario, 5 zone RPZ, abuse.ch, dailyreport; sull avvio interattivo anche il Daily) e poi termina con taskkill /T /F tutti i cmd.exe lanciati con --refresh, --refreshzone, --refreshabusech, --dailyreport (e --scheduled solo se parte l avvio), anche se il task non e piu elencato o il processo e rimasto orfano. I task restano abilitati e ripartono da soli al giro successivo. Se dopo LK_GRACE (30 secondi) il lock risulta ancora occupato, :LOCK_FORCE lo rimuove con forza, tranne quando il proprietario e un altro avvio vivo (tag avvio o --scheduled): in quel caso si attende come prima, fino a 20 minuti. Corretto anche il ciclo di attesa del lock: se la rimozione di un lock scaduto falliva il ciclo girava senza fine e senza controllare il tempo massimo; ora prova una seconda rimozione e rispetta sempre il timeout. Vedi :LOCK_PREEMPT, :KILL_BG_PROCS, :LOCK_FORCE.
@@ -336,6 +337,9 @@ if not exist !RAM_DRIVE!\ (
 :: --- DNS BOOTSTRAP ANTICIPATO: imposto 1.1.1.1/9.9.9.9 subito, prima di tutto
 :: (Unbound non è ancora avviato, WARP/WireGuard potrebbero non essere pronti)
 powershell -Command "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -notlike '*Loopback*' -and $_.InterfaceAlias -notlike '*WireGuard*' -and $_.InterfaceAlias -notlike '*WARP*'} | Set-DnsClientServerAddress -ServerAddresses '1.1.1.1','9.9.9.9'" >nul 2>&1
+
+:: [v1171.0] Segnale online alla dashboard flotta (DNS gia su 1.1.1.1 / 9.9.9.9 dal bootstrap qui sopra)
+call :ONLINE_PING
 
 :: Abilita i codici di escape ANSI per i colori
 for /F %%a in ('echo prompt $E ^| cmd') do set "ESC=%%a"
@@ -5345,6 +5349,26 @@ set "FLEET_NOQUEUE=1"
 call :FLEET_EVENT
 set "FLEET_NOQUEUE="
 if "!TG_DNS_RESET!"=="1" call :DNS_FALLBACK_OFF
+exit /b 0
+
+:: ==================================================================
+:: [v1171.0] SUBROUTINE: SEGNALE ONLINE ALLA DASHBOARD FLOTTA
+:: Chiamata una sola volta dal boot, subito dopo il DNS bootstrap anticipato. Invia un evento
+:: flotta di tipo online tramite :FLEET_EVENT, senza Telegram. Non controlla il DNS e non lo
+:: ripristina: a questo punto il sistema usa gia 1.1.1.1 / 9.9.9.9 e rimettere 127.0.0.1 con
+:: Unbound ancora fermo romperebbe i download successivi. Con FLEET_NOQUEUE=1 un invio fallito
+:: non finisce in fleet_queue.jsonl. Salta il task --scheduled delle 07:00. Spenta se
+:: UB_FLEET_ENABLE o UB_FLEET_EVENTS non sono 1. Esce sempre con codice 0.
+:: ==================================================================
+:ONLINE_PING
+if not "!UB_FLEET_ENABLE!"=="1" exit /b 0
+if not "!UB_FLEET_EVENTS!"=="1" exit /b 0
+if /i "!LK_TAG!"=="--scheduled" exit /b 0
+set "TG_DNS_RESET=0"
+set "FLEET_EV_TYPE=online"
+set "FLEET_NOQUEUE=1"
+call :FLEET_EVENT
+set "FLEET_NOQUEUE="
 exit /b 0
 
 :: ==================================================================
