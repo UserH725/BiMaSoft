@@ -6341,7 +6341,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1171.0 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1171.0 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1170.2 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1171.0 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11978,9 +11978,70 @@ $HtmlFleet = @'
   }
   .nav-sep { flex: 0 0 1px; align-self: stretch; margin: 0 2px; background: var(--border-strong); }
   body { padding-top: 24px; padding-left: 28px; padding-right: 28px; }
+
+  /* === EFFETTI 3D E ANIMAZIONI (solo aspetto, nessun dato toccato) ===
+     Si spengono dal pulsante Effetti (scelta salvata nel browser). Senza scelta salvata restano spenti se il sistema chiede meno movimento. */
+  .fx-bg { display: none; }
+  html.fx .fx-bg { display: block; position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+  html.fx .fx-orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .20; will-change: transform; }
+  html.fx .fx-o1 { width: 460px; height: 460px; background: #4fb3ff; top: -140px; left: 6%; animation: fxFloatA 24s ease-in-out infinite alternate; }
+  html.fx .fx-o2 { width: 380px; height: 380px; background: #b388ff; top: 28%; right: -120px; animation: fxFloatB 30s ease-in-out infinite alternate; }
+  html.fx .fx-o3 { width: 340px; height: 340px; background: #2dd4bf; bottom: -120px; left: 32%; animation: fxFloatA 27s ease-in-out infinite alternate-reverse; }
+  html.fx .fx-floor { position: absolute; left: -50%; right: -50%; bottom: -6%; height: 58%; overflow: hidden; opacity: .5;
+    transform: perspective(520px) rotateX(62deg); transform-origin: 50% 100%;
+    -webkit-mask-image: linear-gradient(to top, #000 8%, transparent 92%); mask-image: linear-gradient(to top, #000 8%, transparent 92%); }
+  html.fx .fx-grid { position: absolute; left: 0; right: 0; top: -64px; bottom: 0; will-change: transform;
+    background-image: linear-gradient(rgba(79,179,255,.22) 1px, transparent 1px), linear-gradient(90deg, rgba(79,179,255,.22) 1px, transparent 1px);
+    background-size: 64px 64px; animation: fxGridMove 3.4s linear infinite; }
+  @keyframes fxFloatA { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(90px, 70px, 0) scale(1.18); } }
+  @keyframes fxFloatB { from { transform: translate3d(0, 0, 0) scale(1.1); } to { transform: translate3d(-110px, 60px, 0) scale(.9); } }
+  @keyframes fxGridMove { to { transform: translateY(64px); } }
+
+  /* profondita' e bordo luminoso */
+  html.fx .kpi, html.fx .card, html.fx .clock-box { position: relative;
+    box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 10px 28px rgba(0,0,0,.35); }
+  html.fx .kpi::before, html.fx .card::before { content: ''; position: absolute; left: 14px; right: 14px; top: -1px; height: 1px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(79,179,255,.65), transparent); opacity: .55; }
+  html.fx .kpi::after, html.fx .card::after, html.fx .clock-box::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s;
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(120,200,255,.10), transparent 45%); }
+  html.fx .fx-hot { transition: transform .12s ease-out, box-shadow .25s, border-color .25s;
+    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+    border-color: rgba(79,179,255,.42);
+    box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 20px 44px rgba(0,0,0,.55), 0 0 30px rgba(79,179,255,.10); }
+  html.fx .fx-hot::after { opacity: 1; }
+  html.fx .kpi.fx-hot { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px) scale(1.025); transform-style: preserve-3d; }
+  html.fx .kpi .v { transition: transform .2s ease-out, text-shadow .3s; text-shadow: 0 0 22px rgba(79,179,255,.22); }
+  html.fx .kpi.fx-hot .v { transform: translateZ(28px); text-shadow: 0 0 26px rgba(79,179,255,.5); }
+  html.fx .kpi .v.ok { text-shadow: 0 0 22px rgba(61,220,132,.35); }
+  html.fx .kpi .v.mid { text-shadow: 0 0 22px rgba(255,179,0,.35); }
+  html.fx .clock-time { text-shadow: 0 0 16px rgba(79,179,255,.5); }
+  html.fx tbody tr { transition: background .2s; }
+  html.fx tbody tr:hover td { background: rgba(79,179,255,.06); }
+  html.fx .rowbar:hover .fi { filter: brightness(1.3); }
+  html.fx .hm .c { transition: transform .15s, box-shadow .15s; }
+  html.fx .hm .c:not(.none):hover { transform: scale(1.35); position: relative; z-index: 2; box-shadow: 0 0 12px rgba(255,255,255,.35); }
+
+  /* pulsazione degli indicatori di stato */
+  html.fx .dot { animation: fxPulse 2.6s ease-out infinite; }
+  @keyframes fxPulse { 0% { box-shadow: 0 0 0 0 var(--pc, rgba(61,220,132,.6)); } 70% { box-shadow: 0 0 0 7px rgba(0,0,0,0); } 100% { box-shadow: 0 0 0 0 rgba(0,0,0,0); } }
+
+  /* ingresso (primo caricamento e pulsante Aggiorna): schede che ruotano in profondita' */
+  @keyframes fxIn { from { opacity: 0; transform: perspective(900px) translateY(28px) rotateX(-14deg) scale(.97); } to { opacity: 1; transform: perspective(900px) translateY(0) rotateX(0deg) scale(1); } }
+  html.fx .fx-enter { animation: fxIn .7s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--d, 0) * 1ms); }
+  @keyframes fxGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes fxBar { from { transform: scaleY(0); opacity: .25; } to { transform: scaleY(1); opacity: 1; } }
+  @keyframes fxDraw { to { stroke-dashoffset: 0; } }
+  @keyframes fxFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fxPop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+  html.fx #app.fx-run .rowbar .fi { transform-origin: left center; animation: fxGrow .9s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms + 250ms); }
+  html.fx #app.fx-run svg .fx-bar { transform-box: fill-box; transform-origin: 50% 100%; animation: fxBar .75s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 16ms + 300ms); }
+  html.fx #app.fx-run svg .fx-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: fxDraw 1.5s cubic-bezier(.3,.7,.2,1) .35s forwards; }
+  html.fx #app.fx-run svg circle { animation: fxFade .5s ease-out 1.3s backwards; }
+  html.fx #app.fx-run .hm .c { animation: fxPop .45s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 11ms + 300ms); }
 </style>
 </head>
 <body>
+<div class="fx-bg" aria-hidden="true"><div class="fx-orb fx-o1"></div><div class="fx-orb fx-o2"></div><div class="fx-orb fx-o3"></div><div class="fx-floor"><div class="fx-grid"></div></div></div>
 <div class="header-container">
   <div>
     <h1>&#128737; UNBOUND BUNKER CERBERO - FLOTTA PC</h1>
@@ -11998,6 +12059,7 @@ $HtmlFleet = @'
   <a href="/fleet" id="btnGoFleet" class="btn-action btn-blue btn-nav cur" aria-current="page" title="Statistiche di tutti i PC negli ultimi 30 giorni">&#128202; Flotta</a>
   <span class="nav-sep" aria-hidden="true"></span>
   <button id="btnReload" type="button" class="btn-action btn-blue" title="Ricarica i dati della flotta">&#128260; Aggiorna</button>
+  <button id="btnFx" type="button" class="btn-action btn-purple" aria-pressed="true" title="Attiva o disattiva effetti 3D e animazioni">&#10024; Effetti</button>
 </div>
 <script>
 (function () {
@@ -12831,6 +12893,130 @@ $HtmlFleet = @'
   $('btnReload').addEventListener('click', function () { load(); });
   load();
   loadAlgo(false);
+})();
+</script>
+<script>
+/* === EFFETTI 3D E ANIMAZIONI: solo aspetto. Legge il DOM gia' disegnato dalla pagina, non tocca dati, fetch o logica. === */
+(function () {
+  var root = document.documentElement, KEY = 'fleetFx';
+  var app = document.getElementById('app'), btn = document.getElementById('btnFx');
+  if (!app) { return; }
+  var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var on = true;
+  (function () {
+    var v = null; try { v = localStorage.getItem(KEY); } catch (e) {}
+    on = (v === '1') ? true : (v === '0') ? false : !(mq && mq.matches);
+  })();
+  var hot = null, raf = 0, lastEv = null, runT = 0, seen = false, pend = 0;
+
+  function label() {
+    if (!btn) { return; }
+    btn.textContent = on ? '\u2728 Effetti: ON' : '\u2728 Effetti: OFF';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  // contatore animato sul primo numero del valore (formato italiano: punto migliaia, virgola decimali)
+  function countUp(el) {
+    if (el.children.length) { return; }
+    var txt = el.getAttribute('data-fx-t');
+    if (txt === null) { txt = el.textContent; el.setAttribute('data-fx-t', txt); }
+    var m = /(\d[\d.]*(?:,\d+)?)/.exec(txt); if (!m) { return; }
+    var raw = m[1], ip = raw.split(',')[0];
+    var dec = raw.indexOf(',') >= 0 ? raw.split(',')[1].length : 0, dots = ip.indexOf('.') >= 0;
+    var target = parseFloat(ip.replace(/\./g, '') + (dec ? '.' + raw.split(',')[1] : ''));
+    if (!isFinite(target) || target <= 0) { return; }
+    var pre = txt.slice(0, m.index), post = txt.slice(m.index + raw.length);
+    var tok = (el.__fxTok = (el.__fxTok || 0) + 1), t0 = performance.now(), dur = 1100;
+    function fmtN(v) {
+      var p = v.toFixed(dec).split('.');
+      if (dots) { p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+      return p.join(',');
+    }
+    (function step(now) {
+      if (!el.isConnected || el.__fxTok !== tok) { return; }
+      var k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = k >= 1 ? txt : pre + fmtN(target * e) + post;
+      if (k < 1) { requestAnimationFrame(step); }
+    })(t0);
+  }
+
+  // prepara gli elementi disegnati dalla pagina (idempotente): indici per le animazioni a cascata, linee SVG, colore degli indicatori
+  function decorate(scope) {
+    scope.querySelectorAll('svg').forEach(function (s) {
+      var i = 0;
+      s.querySelectorAll('rect').forEach(function (r) { r.classList.add('fx-bar'); r.style.setProperty('--i', Math.min(60, i >> 1)); i++; });
+      s.querySelectorAll('path').forEach(function (p) { if (p.getAttribute('fill') === 'none') { p.setAttribute('pathLength', '1'); p.classList.add('fx-line'); } });
+    });
+    scope.querySelectorAll('.hm').forEach(function (h) { var i = 0; h.querySelectorAll('.c').forEach(function (c) { c.style.setProperty('--i', i++ % 48); }); });
+    scope.querySelectorAll('.rowbar').forEach(function (r, i) { r.style.setProperty('--i', Math.min(i, 25)); });
+    scope.querySelectorAll('.dot').forEach(function (d) {
+      var m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(d).backgroundColor);
+      if (!m) { return; }
+      d.style.setProperty('--pc', 'rgba(' + m[1] + ',' + m[2] + ',' + m[3] + ',.65)');
+      if (+m[1] > 200 && +m[2] < 140) { d.style.animationDuration = '1.3s'; }   // rosso: pulsa piu' in fretta
+    });
+  }
+
+  // riproduce l'ingresso: schede in 3D, contatori, barre e linee dei grafici
+  function play() {
+    if (!on) { return; }
+    clearTimeout(runT);
+    var els = app.querySelectorAll('.kpi, .card');
+    els.forEach(function (el) { el.classList.remove('fx-enter'); });
+    app.classList.remove('fx-run');
+    void app.offsetWidth;
+    app.classList.add('fx-run');
+    els.forEach(function (el, n) { el.style.setProperty('--d', Math.min(n, 14) * 60); el.classList.add('fx-enter'); });
+    app.querySelectorAll('.kpi .v').forEach(countUp);
+    runT = setTimeout(function () { app.classList.remove('fx-run'); }, 3400);
+  }
+
+  // inclinazione 3D che segue il mouse (piu' marcata sulle KPI, leggera sulle schede grandi)
+  function release(el) {
+    el.classList.remove('fx-hot');
+    ['--rx', '--ry', '--mx', '--my'].forEach(function (k) { el.style.removeProperty(k); });
+  }
+  function tilt() {
+    raf = 0; var e = lastEv; if (!e || !on) { return; }
+    var t = e.target, el = (t && t.closest) ? t.closest('.kpi, .card, .clock-box') : null;
+    if (hot && hot !== el) { release(hot); hot = null; }
+    if (!el) { return; }
+    hot = el;
+    var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    var a = el.classList.contains('kpi') ? 9 : (el.classList.contains('clock-box') ? 7 : 2);
+    el.classList.add('fx-hot');
+    el.style.setProperty('--ry', ((x - 0.5) * 2 * a).toFixed(2) + 'deg');
+    el.style.setProperty('--rx', ((0.5 - y) * 2 * a).toFixed(2) + 'deg');
+    el.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+    el.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+  }
+  document.addEventListener('pointermove', function (e) {
+    if (!on || e.pointerType === 'touch') { return; }
+    lastEv = e; if (!raf) { raf = requestAnimationFrame(tilt); }
+  }, { passive: true });
+  root.addEventListener('mouseleave', function () { if (hot) { release(hot); hot = null; } });
+
+  function setOn(v, save) {
+    on = v; root.classList.toggle('fx', on); label();
+    if (save) { try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {} }
+    if (on) { play(); } else { if (hot) { release(hot); hot = null; } app.classList.remove('fx-run'); }
+  }
+
+  if (window.MutationObserver) {
+    new MutationObserver(function (muts) {
+      var add = muts.some(function (m) { for (var k = 0; k < m.addedNodes.length; k++) { if (m.addedNodes[k].nodeType === 1) { return true; } } return false; });
+      if (!add || pend) { return; }
+      pend = requestAnimationFrame(function () {
+        pend = 0; decorate(app);
+        if (!seen && app.querySelector('.kpi')) { seen = true; play(); }
+      });
+    }).observe(app, { childList: true, subtree: true });
+  }
+  if (btn) { btn.addEventListener('click', function () { setOn(!on, true); }); }
+  var rl = document.getElementById('btnReload');
+  if (rl) { rl.addEventListener('click', function () { if (seen) { play(); } }); }
+  root.classList.toggle('fx', on); label();
+  if (app.querySelector('.kpi')) { decorate(app); seen = true; play(); }
 })();
 </script>
 </body>
