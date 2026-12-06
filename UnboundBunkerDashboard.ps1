@@ -11871,7 +11871,7 @@ $HtmlFleet = @'
   }
   .btn-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .btn-action:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(60%); transform: none; box-shadow: none; }
-  .btn-action:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn-action:hover:not(:disabled) { filter: brightness(1.18); box-shadow: 0 6px 16px rgba(0,0,0,0.38); }
   .btn-action:active:not(:disabled) { transform: translateY(0); box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
 
   /*  AMBER (Riavvia Dashboard) */
@@ -12008,29 +12008,28 @@ $HtmlFleet = @'
     background: linear-gradient(90deg, transparent, rgba(79,179,255,.65), transparent); opacity: .55; }
   html.fx .kpi::after, html.fx .card::after, html.fx .clock-box::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s;
     background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(120,200,255,.10), transparent 45%); }
-  html.fx .fx-hot { transition: transform .12s ease-out, box-shadow .25s, border-color .25s;
-    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+  html.fx .fx-hot { transition: box-shadow .25s, border-color .25s;
     border-color: rgba(79,179,255,.42);
     box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 20px 44px rgba(0,0,0,.55), 0 0 30px rgba(79,179,255,.10); }
   html.fx .fx-hot::after { opacity: 1; }
-  html.fx .kpi.fx-hot { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px) scale(1.025); transform-style: preserve-3d; }
-  html.fx .kpi .v { transition: transform .2s ease-out, text-shadow .3s; text-shadow: 0 0 22px rgba(79,179,255,.22); }
-  html.fx .kpi.fx-hot .v { transform: translateZ(28px); text-shadow: 0 0 26px rgba(79,179,255,.5); }
+  html.fx .kpi.fx-hot { box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 20px 44px rgba(0,0,0,.55), 0 0 40px rgba(79,179,255,.20); }
+  html.fx .kpi .v { transition: text-shadow .3s; text-shadow: 0 0 22px rgba(79,179,255,.22); }
+  html.fx .kpi.fx-hot .v { text-shadow: 0 0 26px rgba(79,179,255,.5); }
   html.fx .kpi .v.ok { text-shadow: 0 0 22px rgba(61,220,132,.35); }
   html.fx .kpi .v.mid { text-shadow: 0 0 22px rgba(255,179,0,.35); }
   html.fx .clock-time { text-shadow: 0 0 16px rgba(79,179,255,.5); }
   html.fx tbody tr { transition: background .2s; }
   html.fx tbody tr:hover td { background: rgba(79,179,255,.06); }
   html.fx .rowbar:hover .fi { filter: brightness(1.3); }
-  html.fx .hm .c { transition: transform .15s, box-shadow .15s; }
-  html.fx .hm .c:not(.none):hover { transform: scale(1.35); position: relative; z-index: 2; box-shadow: 0 0 12px rgba(255,255,255,.35); }
+  html.fx .hm .c { transition: box-shadow .15s; }
+  html.fx .hm .c:not(.none):hover { position: relative; z-index: 2; box-shadow: 0 0 0 2px rgba(255,255,255,.7), 0 0 12px rgba(255,255,255,.35); }
 
   /* pulsazione degli indicatori di stato */
   html.fx .dot { animation: fxPulse 2.6s ease-out infinite; }
   @keyframes fxPulse { 0% { box-shadow: 0 0 0 0 var(--pc, rgba(61,220,132,.6)); } 70% { box-shadow: 0 0 0 7px rgba(0,0,0,0); } 100% { box-shadow: 0 0 0 0 rgba(0,0,0,0); } }
 
   /* ingresso (primo caricamento e pulsante Aggiorna): schede che ruotano in profondita' */
-  @keyframes fxIn { from { opacity: 0; transform: perspective(900px) translateY(28px) rotateX(-14deg) scale(.97); } to { opacity: 1; transform: perspective(900px) translateY(0) rotateX(0deg) scale(1); } }
+  @keyframes fxIn { from { opacity: 0; } to { opacity: 1; } }
   html.fx .fx-enter { animation: fxIn .7s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--d, 0) * 1ms); }
   @keyframes fxGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   @keyframes fxBar { from { transform: scaleY(0); opacity: .25; } to { transform: scaleY(1); opacity: 1; } }
@@ -13029,7 +13028,7 @@ $HtmlFleet = @'
     runT = setTimeout(function () { app.classList.remove('fx-run'); }, 3400);
   }
 
-  // inclinazione 3D che segue il mouse (piu' marcata sulle KPI, leggera sulle schede grandi)
+  // alone luminoso che segue il mouse (le schede non si muovono: le aree cliccabili restano ferme)
   function release(el) {
     el.classList.remove('fx-hot');
     ['--rx', '--ry', '--mx', '--my'].forEach(function (k) { el.style.removeProperty(k); });
@@ -13041,10 +13040,7 @@ $HtmlFleet = @'
     if (!el) { return; }
     hot = el;
     var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    var a = el.classList.contains('kpi') ? 9 : (el.classList.contains('clock-box') ? 7 : 2);
     el.classList.add('fx-hot');
-    el.style.setProperty('--ry', ((x - 0.5) * 2 * a).toFixed(2) + 'deg');
-    el.style.setProperty('--rx', ((0.5 - y) * 2 * a).toFixed(2) + 'deg');
     el.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
     el.style.setProperty('--my', (y * 100).toFixed(1) + '%');
   }
