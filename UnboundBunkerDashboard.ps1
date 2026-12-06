@@ -6341,7 +6341,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1172.0 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1172.0 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1172.0 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11773,6 +11773,10 @@ $HtmlFleet = @'
   .ackbtn:hover { border-color: var(--accent); color: var(--accent); }
   .acknote { margin: 8px 0; font-size: 12px; color: var(--dim); }
   .acknote a { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  .ngrp { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; font-size: 13px; font-weight: 700; }
+  .ngrp:first-child { margin-top: 0; }
+  .ngrp .cnt { font-weight: 400; color: var(--dim); font-size: 12px; }
+  .notes li.resolved { opacity: .65; }
   .rowbar { display: grid; grid-template-columns: 150px 1fr 150px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
   .rowbar .tr { background: var(--panel-2); border-radius: 4px; height: 16px; overflow: hidden; }
   .rowbar .fi { background: var(--accent); height: 100%; border-radius: 4px; }
@@ -12105,7 +12109,7 @@ $HtmlFleet = @'
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
   var TR_FACTOR = 5, TR_MIN_GB = 2;   // traffico di ieri oltre 5 volte la mediana dei giorni precedenti e almeno 2 GB: segnala
   var DAYS_IT = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
-  var timer = null, lastData = null, lastSig = '', lastAge = 0, selPc = '*', selEv = '*', showAck = false, noteList = [], ackedList = [];
+  var timer = null, lastData = null, lastSig = '', lastAge = 0, selPc = '*', selEv = '*', showAck = false, showArch = false, noteList = [], ackedList = [];
   var $ = function (id) { return document.getElementById(id); };
   var MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return MAP[c]; }); }
@@ -12734,12 +12738,18 @@ $HtmlFleet = @'
   function ackSave(o) { try { localStorage.setItem(ACK_KEY, JSON.stringify(o)); } catch (e) {} }
   function ackNotes(list) { var ack = ackLoad(), now = Date.now(); list.forEach(function (x) { ack[x.key] = { r: RANK[x.s], n: x.n || 0, at: now }; }); ackSave(ack); }
   function ackRestore(list) { var ack = ackLoad(); list.forEach(function (x) { delete ack[x.key]; }); ackSave(ack); }
+  // Storico delle segnalazioni (nel browser): una segnalazione rientrata resta visibile 24 ore come RISOLTA, poi passa all'archivio (30 giorni).
+  var HIST_KEY = 'fleetNoteHist', ARCH_KEY = 'fleetNoteArch';
+  function histLoad() { try { var o = JSON.parse(localStorage.getItem(HIST_KEY) || '{}'); return (o && typeof o === 'object' && !(o instanceof Array)) ? o : {}; } catch (e) { return {}; } }
+  function histSave(o) { try { localStorage.setItem(HIST_KEY, JSON.stringify(o)); } catch (e) {} }
+  function archLoad() { try { var o = JSON.parse(localStorage.getItem(ARCH_KEY) || '[]'); return (o instanceof Array) ? o : []; } catch (e) { return []; } }
+  function archSave(o) { try { localStorage.setItem(ARCH_KEY, JSON.stringify(o)); } catch (e) {} }
 
   function splitNotes(notes, pcs) {
     var ack = ackLoad(), live = {}, vis = [], hid = [], dirty = false, k;
     notes.forEach(function (x) {
       var pc = ''; pcs.forEach(function (p) { if (!pc && x.t.indexOf(p.pc + ': ') === 0) { pc = p.pc; } });
-      x.key = x.tag + '|' + pc + '|' + (x.k || '');
+      x.key = x.tag + '|' + pc + '|' + (x.k || ''); x.pc = pc;
       live[x.key] = 1;
       var a = ack[x.key];
       if (a && (RANK[x.s] > (a.r || 0) || (x.n !== undefined && x.n > (a.n || 0)))) { delete ack[x.key]; a = null; dirty = true; }   // peggiorata o nuovi eventi: torna visibile
@@ -12748,26 +12758,72 @@ $HtmlFleet = @'
     });
     for (k in ack) { if (!live[k]) { delete ack[k]; dirty = true; } }   // situazione rientrata: se si ripresenta, viene segnalata di nuovo
     if (dirty) { ackSave(ack); }
-    return { vis: vis, hid: hid };
+    var H = histLoad(), A = archLoad(), nowT = Date.now(), DAY = 86400000, resv = [], hd = false, ad = false;
+    notes.forEach(function (x) {
+      var h = H[x.key];
+      if (!h || h.res) { H[x.key] = { s: x.s, tag: x.tag, t: x.t, pc: x.pc, first: nowT, res: 0 }; hd = true; }
+      else if (h.s !== x.s || h.t !== x.t) { h.s = x.s; h.t = x.t; hd = true; }
+    });
+    Object.keys(H).forEach(function (key) {
+      var h = H[key];
+      if (live[key]) { return; }
+      if (!h.res) { h.res = nowT; hd = true; }
+      if (nowT - h.res >= DAY) { A.unshift({ key: key, s: h.s, tag: h.tag, t: h.t, pc: h.pc, first: h.first, res: h.res }); delete H[key]; hd = true; ad = true; }
+      else { resv.push({ key: key, s: h.s, tag: h.tag, t: h.t, pc: h.pc, first: h.first, res: h.res }); }
+    });
+    var A2 = A.filter(function (a) { return a && a.res >= nowT - 30 * DAY; }).slice(0, 200);
+    if (A2.length !== A.length) { ad = true; }
+    if (hd) { histSave(H); }
+    if (ad) { archSave(A2); }
+    return { vis: vis, hid: hid, res: resv, arch: A2 };
   }
 
-  function notesHtml(notes, hid) {
-    hid = hid || [];
-    var order = { bad: 0, mid: 1, info: 2 }, cls = { bad: 'bad', mid: 'mid', info: 'dim' }, s = '';
-    notes.sort(function (a, b) { return order[a.s] - order[b.s]; });
-    noteList = notes; ackedList = hid;
+  function notesHtml(notes, hid, res, arch) {
+    hid = hid || []; res = res || []; arch = arch || [];
+    var order = { bad: 0, mid: 1, info: 2 }, cls = { bad: 'bad', mid: 'mid', info: 'dim' }, s = '', FL = 'Flotta (tutti i PC)';
+    var dtl = function (ms) { return ms ? new Date(ms).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; };
+    var groups = {}, names = [], ordered = [];
+    var gget = function (pc) { var g = pc || FL; if (!groups[g]) { groups[g] = { a: [], r: [] }; names.push(g); } return groups[g]; };
+    notes.forEach(function (x) { gget(x.pc).a.push(x); });
+    res.forEach(function (x) { gget(x.pc).r.push(x); });
+    names.sort(function (a, b) { return a === FL ? -1 : (b === FL ? 1 : (a < b ? -1 : (a > b ? 1 : 0))); });
+    names.forEach(function (n) {
+      groups[n].a.sort(function (a, b) { return order[a.s] - order[b.s]; });
+      groups[n].r.sort(function (a, b) { return b.res - a.res; });
+      groups[n].a.forEach(function (x) { ordered.push(x); });
+    });
+    noteList = ordered; ackedList = hid;
     if (!notes.length) {
-      s = '<ul class="notes"><li><span class="tag ok">TUTTO OK</span><span class="nt">' + (hid.length ? 'Nessuna nuova segnalazione: tutte quelle presenti sono gia\' state prese in visione.' : 'Nessuna segnalazione: tutti i PC riportano e i valori sono nella norma.') + '</span></li></ul>';
-    } else {
-      if (notes.length > 1) { s += '<div class="acknote"><button class="ackbtn" data-all="1" style="margin-left:0">PRESA VISIONE di tutte (' + notes.length + ')</button></div>'; }
-      s += '<ul class="notes">' + notes.map(function (x, i) { return '<li><span class="tag ' + cls[x.s] + '">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + '</span><button class="ackbtn" data-a="' + i + '" title="Nasconde la segnalazione finche\' la situazione non cambia">PRESA VISIONE</button></li>'; }).join('') + '</ul>';
+      s = '<ul class="notes"><li><span class="tag ok">TUTTO OK</span><span class="nt">' + (hid.length ? 'Nessuna nuova segnalazione: tutte quelle presenti sono gi&agrave; state prese in visione.' : 'Nessuna segnalazione attiva: tutti i PC riportano e i valori sono nella norma.') + '</span></li></ul>';
+    } else if (notes.length > 1) {
+      s += '<div class="acknote"><button class="ackbtn" data-all="1" style="margin-left:0">PRESA VISIONE di tutte (' + notes.length + ')</button></div>';
     }
+    names.forEach(function (n) {
+      var g = groups[n], worst = g.a.length ? g.a[0].s : '';
+      s += '<div class="ngrp"><span>' + esc(n) + '</span>' + (worst ? '<span class="tag ' + cls[worst] + '" style="font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid currentColor">' + (worst === 'bad' ? 'ERRORE' : (worst === 'mid' ? 'ATTENZIONE' : 'INFO')) + '</span>' : '<span class="tag ok" style="font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid currentColor">OK</span>') +
+           '<span class="cnt">' + g.a.length + (g.a.length === 1 ? ' attiva' : ' attive') + (g.r.length ? ', ' + g.r.length + (g.r.length === 1 ? ' risolta nelle ultime 24 ore' : ' risolte nelle ultime 24 ore') : '') + '</span>' +
+           (n !== FL && g.a.length > 1 ? '<button class="ackbtn" data-g="' + esc(n) + '" title="Nasconde tutte le segnalazioni attive di questo PC">PRESA VISIONE del PC</button>' : '') + '</div>';
+      s += '<ul class="notes">' + g.a.map(function (x) {
+        return '<li><span class="tag ' + cls[x.s] + '">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + '</span><button class="ackbtn" data-a="' + ordered.indexOf(x) + '" title="Nasconde la segnalazione finche la situazione non cambia">PRESA VISIONE</button></li>';
+      }).join('') + g.r.map(function (x) {
+        return '<li class="resolved"><span class="tag ok">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + ' <span class="dim">(RISOLTA il ' + dtl(x.res) + ', dal ' + dtl(x.first) + '; poi archiviata)</span></span></li>';
+      }).join('') + '</ul>';
+    });
     if (hid.length) {
       s += '<div class="acknote">' + hid.length + (hid.length === 1 ? ' segnalazione gia\' presa in visione' : ' segnalazioni gia\' prese in visione') + ' (nascoste finche\' la situazione non cambia) &middot; <a data-show="1">' + (showAck ? 'nascondi' : 'mostra') + '</a>' + (showAck ? ' &middot; <a data-restall="1">ripristina tutte</a>' : '') + '</div>';
       if (showAck) {
         s += '<ul class="notes">' + hid.map(function (x, i) {
           var dt = x.at ? new Date(x.at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
           return '<li class="acked"><span class="tag dim">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + (dt ? ' <span class="dim">(presa in visione il ' + dt + ')</span>' : '') + '</span><button class="ackbtn" data-r="' + i + '">Ripristina</button></li>';
+        }).join('') + '</ul>';
+      }
+    }
+    if (arch.length) {
+      s += '<div class="acknote">' + arch.length + (arch.length === 1 ? ' segnalazione archiviata' : ' segnalazioni archiviate') + ' (risolte da oltre 24 ore, conservate 30 giorni) &middot; <a data-showarch="1">' + (showArch ? 'nascondi' : 'mostra') + '</a></div>';
+      if (showArch) {
+        var as = arch.slice().sort(function (a, b) { var pa = a.pc || '', pb = b.pc || ''; return pa < pb ? -1 : (pa > pb ? 1 : b.res - a.res); });
+        s += '<ul class="notes">' + as.map(function (x) {
+          return '<li class="acked"><span class="tag dim">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + ' <span class="dim">(dal ' + dtl(x.first) + ' al ' + dtl(x.res) + ')</span></span></li>';
         }).join('') + '</ul>';
       }
     }
@@ -12795,7 +12851,7 @@ $HtmlFleet = @'
       '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? grp(Math.round(fa.recS / fa.recN)) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Traffico oggi</div><div class="v">' + (d.traf ? bytesTxt(d.traf.fl.day[0] + d.traf.fl.day[1]) : 'n/d') + '</div><div class="d">' + (d.traf ? '&#8595; ' + bytesTxt(d.traf.fl.day[0]) + ' &middot; &#8593; ' + bytesTxt(d.traf.fl.day[1]) : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + (sp.hid.length ? ' &middot; ' + sp.hid.length + ' in presa visione' : '') + '</div></div></div>';
-    s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(sp.vis, sp.hid) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(sp.vis, sp.hid, sp.res, sp.arch) + '</div>';
     s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Percentuale di query bloccate per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + chartPct(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Traffico di rete scambiato</span><span class="note">' + (d.traf ? 'schede fisiche (senza VPN e virtuali), dal ' + esc(String(d.traf.since).split('-').reverse().join('/')) + '; 7 giorni = oggi e i 6 precedenti; 1 GB = 1.024 MB' : 'in attesa dei primi dati') + '</span></div>' + (d.traf ? trafTable(d) : NO_T) + '</div>';
@@ -12880,8 +12936,10 @@ $HtmlFleet = @'
 
   $('app').addEventListener('click', function (ev) {
     var t = ev.target; if (!t || !t.getAttribute) { return; }
-    var a = t.getAttribute('data-a'), r = t.getAttribute('data-r');
+    var a = t.getAttribute('data-a'), r = t.getAttribute('data-r'), g = t.getAttribute('data-g');
     if (t.getAttribute('data-all')) { ackNotes(noteList); }
+    else if (g !== null) { ackNotes(noteList.filter(function (x) { return x.pc === g; })); }
+    else if (t.getAttribute('data-showarch')) { showArch = !showArch; }
     else if (a !== null) { if (noteList[+a]) { ackNotes([noteList[+a]]); } }
     else if (r !== null) { if (ackedList[+r]) { ackRestore([ackedList[+r]]); } }
     else if (t.getAttribute('data-restall')) { ackRestore(ackedList); }
