@@ -6341,7 +6341,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.0 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -12703,7 +12703,7 @@ $HtmlFleet = @'
         uk.forEach(function (ip) {
           var os2 = uk.filter(function (k) { return k !== ip; }).map(function (k) { return UA[k].r; });
           if (os2.length && UA[ip].r >= UP_SLOW_MIN && UA[ip].r >= UP_SLOW_FACTOR * median(os2)) { notes.push({ s: 'info', tag: 'UPSTREAM', k: ip, t: p.pc + ': l\'upstream ' + ip + ' risponde in media in ' + UA[ip].r + ' ms, molto piu\' lento degli altri.' }); }
-          else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', k: ip, t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
+          else if (UA[ip].t >= UP_TO_ALERT) { notes.push({ s: 'info', tag: 'UPSTREAM', k: ip, n: UA[ip].t, t: p.pc + ': ' + UA[ip].t + ' timeout verso l\'upstream ' + ip + ' in 30 giorni.' }); }
         });
       }
       var ec = p.ec;
@@ -12745,7 +12745,7 @@ $HtmlFleet = @'
   function archSave(o) { try { localStorage.setItem(ARCH_KEY, JSON.stringify(o)); } catch (e) {} }
 
   function splitNotes(notes, pcs) {
-    var ack = ackLoad(), live = {}, vis = [], hid = [], dirty = false, k;
+    var ack = ackLoad(), live = {}, vis = [], hid = [], hset = {}, dirty = false, k;
     notes.forEach(function (x) {
       var pc = ''; pcs.forEach(function (p) { if (!pc && x.t.indexOf(p.pc + ': ') === 0) { pc = p.pc; } });
       x.key = x.tag + '|' + pc + '|' + (x.k || ''); x.pc = pc;
@@ -12753,13 +12753,14 @@ $HtmlFleet = @'
       var a = ack[x.key];
       if (a && (RANK[x.s] > (a.r || 0) || (x.n !== undefined && x.n > (a.n || 0)))) { delete ack[x.key]; a = null; dirty = true; }   // peggiorata o nuovi eventi: torna visibile
       else if (a && x.n !== undefined && x.n < (a.n || 0)) { a.n = x.n; dirty = true; }                                                 // eventi usciti dalla finestra di 30 giorni
-      if (a) { x.at = a.at; hid.push(x); } else { vis.push(x); }
+      if (a) { x.at = a.at; hid.push(x); hset[x.key] = 1; } else { vis.push(x); }
     });
     for (k in ack) { if (!live[k]) { delete ack[k]; dirty = true; } }   // situazione rientrata: se si ripresenta, viene segnalata di nuovo
     if (dirty) { ackSave(ack); }
     var H = histLoad(), A = archLoad(), nowT = Date.now(), DAY = 86400000, resv = [], hd = false, ad = false;
     notes.forEach(function (x) {
       var h = H[x.key];
+      if (hset[x.key]) { if (h) { delete H[x.key]; hd = true; } return; }   // presa in visione: sparisce del tutto, niente RISOLTA ne' archivio
       if (!h || h.res) { H[x.key] = { s: x.s, tag: x.tag, t: x.t, pc: x.pc, first: nowT, res: 0 }; hd = true; }
       else if (h.s !== x.s || h.t !== x.t) { h.s = x.s; h.t = x.t; hd = true; }
     });
@@ -12774,7 +12775,7 @@ $HtmlFleet = @'
     if (A2.length !== A.length) { ad = true; }
     if (hd) { histSave(H); }
     if (ad) { archSave(A2); }
-    return { vis: vis, hid: hid, res: resv, arch: A2 };
+    return { vis: vis, hid: [], nack: hid.length, res: resv, arch: A2 };
   }
 
   function notesHtml(notes, hid, res, arch) {
