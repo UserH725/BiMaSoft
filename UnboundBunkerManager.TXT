@@ -60,7 +60,8 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1172.0"
+set "LOCAL_VER=1173.0"
+:: [v1173.0] SICUREZZA CRITTOGRAFICA: 1) installer Unbound FAIL-CLOSED: senza file .sha256 l installer viene eliminato e l aggiornamento annullato, niente piu proseguimento con solo avviso. 2) curl: DL_FLAGS ora impone --proto =https --proto-redir =https --tlsv1.2, niente downgrade a HTTP nei redirect e TLS minimo 1.2. 3) Fase 11 unbound-anchor: l esito non e piu sempre OK, se unbound-anchor.exe manca o root.key e assente o vuoto la fase segnala WARN e registra il fallimento, l exit code viene registrato nel log. 4) i 6 controlli versione cloud (version_bat e version_service) con Invoke-WebRequest impostano TLS 1.2/1.3 come tutte le altre chiamate PowerShell.
 :: [v1172.0] HEARTBEAT FLOTTA AD OGNI GIRO DEI TASK: alla fine di ogni task zona RPZ (--refreshzone) e abuse.ch (--refreshabusech) :FLEET_HB invia alla dashboard flotta un evento di tipo hb con lo stato aggiornato del PC (dischi, RAM, eta liste RPZ, upstream, NTP, NIC). Il proxy lo tiene in un foglio live, una riga per PC sovrascritta, senza contarlo come report e senza riempire il foglio events: serve il proxy aggiornato PRIMA di questo BAT. Non usa unbound-control stats e non tocca i contatori, quindi il report biorario resta identico. Solo flotta: nessun invio Telegram, nessuna modifica ai messaggi Telegram. Id evento pc|hb|data-ora-secondi (non collide con quello del report). Se l invio fallisce non si accoda (FLEET_NOQUEUE). Valori non ricalcolabili nei task (IPv4/IPv6, RAM, profilo, versioni) letti da fleet_last_flags.txt scritto da :FLEET_PUSH a ogni report biorario. Interruttore UB_FLEET_HB in cima al file (0 = spento). Solo codice aggiunto, tranne questo numero di versione.
 :: [v1171.0] SEGNALE ONLINE AL BOOT: subito dopo il DNS bootstrap anticipato, quando la rete e gia verificata, :ONLINE_PING invia alla dashboard flotta un evento di tipo online (solo flotta, niente Telegram). Cosi si vede che il PC e acceso e in rete anche se il boot si blocca prima dell evento boot finale. Non viene inviato dal task --scheduled. Non viene accodato se l invio fallisce (FLEET_NOQUEUE) e non tocca il DNS: resta su 1.1.1.1 e 9.9.9.9 fino al ripristino normale. Spento se UB_FLEET_ENABLE o UB_FLEET_EVENTS non sono 1. Solo codice aggiunto: nessuna riga esistente e stata modificata tranne questo numero di versione.
 :: [v1170.2] SEGNALE DI VITA AD OGNI GIRO ABUSE.CH: quando URLhaus e ThreatFox risultano entrambe invariate :ABUSECH_NOTIFY non esce piu in silenzio ma invia alla dashboard flotta un evento abuse con stato invariata (:ABU_FLEET_PING), senza messaggio Telegram. Il segnale non viene accodato se l invio fallisce (FLEET_NOQUEUE).
@@ -370,7 +371,7 @@ set "VER_TMP=%TEMP%\ub_cloud_ver.txt"
 
 :: Versione BAT cloud
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
-powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
+powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
 if exist "%VER_TMP%" (
     set /p CLOUD_VER=<"%VER_TMP%"
     del /f /q "%VER_TMP%" >nul 2>&1
@@ -378,7 +379,7 @@ if exist "%VER_TMP%" (
 if "!CLOUD_VER!"=="" set "CLOUD_VER=N/A"
 
 :: Versione SERVICE.CONF cloud
-powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
+powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
 if exist "%VER_TMP%" (
     set /p SVC_VER=<"%VER_TMP%"
     del /f /q "%VER_TMP%" >nul 2>&1
@@ -2184,13 +2185,26 @@ call :LOGSTEP "NET" "!F10J_RES!"
 if defined ONLY_PH if /i not "!ONLY_PH!"=="F11" goto :SKIP_F11
 set "F11_ACT=[...in corso...] SECU >> Aggiorno il trust anchor DNSSEC con unbound-anchor."
 call :UPDATE_UI 90
+set "F11_RC=n/d"
 if exist "%UB_DIR%\unbound-anchor.exe" (
     "%UB_DIR%\unbound-anchor.exe" -a "%UB_DIR%\root.key" >nul 2>&1
+    set "F11_RC=!errorlevel!"
 ) else (
     call :LOGFAIL "SECU" "unbound-anchor.exe non trovato"
 )
-set "F11_RES=[      OK      ] SECU >> Trust anchor verificato e root.key aggiornato."
-call :LOGSTEP "SECU" "Trust anchor aggiornato"
+:: [v1173.0] Esito reale: OK solo se unbound-anchor.exe esiste e root.key esiste ed e non vuoto
+set "F11_OK=1"
+if not exist "%UB_DIR%\unbound-anchor.exe" set "F11_OK=0"
+set "F11_KSZ=0"
+if exist "%UB_DIR%\root.key" for %%I in ("%UB_DIR%\root.key") do set "F11_KSZ=%%~zI"
+if "!F11_KSZ!"=="0" set "F11_OK=0"
+if "!F11_OK!"=="1" (
+    set "F11_RES=[      OK      ] SECU >> Trust anchor verificato e root.key aggiornato."
+    call :LOGSTEP "SECU" "Trust anchor aggiornato (unbound-anchor rc=!F11_RC!)"
+) else (
+    set "F11_RES=[     WARN     ] SECU >> Trust anchor NON verificato: unbound-anchor.exe mancante o root.key assente o vuoto."
+    call :LOGFAIL "SECU" "Trust anchor non verificato (unbound-anchor.exe mancante o root.key assente o vuoto, rc=!F11_RC!)"
+)
 
 :: FASE 12 - Azione
 :SKIP_F11
@@ -2444,7 +2458,7 @@ if errorlevel 1 (
 :: --- SILENT UPDATE CONTROLLO (BAT) VIA REFRESH ---
 set "VER_TMP=%TEMP%\ub_cloud_ver.txt"
 if exist "%VER_TMP%" del /f /q "%VER_TMP%" >nul 2>&1
-powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
+powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
 if exist "%VER_TMP%" (
     set /p CLOUD_VER=<"%VER_TMP%"
     del /f /q "%VER_TMP%" >nul 2>&1
@@ -2522,7 +2536,7 @@ set "CH_CONF=0"
 set "CH_RZ=0"
 set "CH_NC=0"
 :: --- SILENT UPDATE CONTROLLO (SERVICE.CONF) VIA REFRESH ---
-powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
+powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 5).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP%', $v) } catch {}" >nul 2>&1
 if exist "%VER_TMP%" (
     set /p SVC_VER=<"%VER_TMP%"
     del /f /q "%VER_TMP%" >nul 2>&1
@@ -3693,11 +3707,11 @@ if "!CLOUD_VER!"=="" set "CLOUD_VER=N/A"
 if "!SVC_VER!"=="" set "SVC_VER=N/A"
 set "VER_TMP_REP=%TEMP%\ub_cloud_ver_rep.txt"
 if "!CLOUD_VER!"=="N/A" (
-    powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 3).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP_REP%', $v) } catch {}" >nul 2>&1
+    powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_bat.txt' -UseBasicParsing -TimeoutSec 3).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP_REP%', $v) } catch {}" >nul 2>&1
     if exist "!VER_TMP_REP!" ( set /p CLOUD_VER=<"!VER_TMP_REP!" & del /f /q "!VER_TMP_REP!" >nul 2>&1 )
 )
 if "!SVC_VER!"=="N/A" (
-    powershell -Command "try { $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 3).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP_REP%', $v) } catch {}" >nul 2>&1
+    powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13; $v = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/UserH725/BiMaSoft/refs/heads/main/version_service.txt' -UseBasicParsing -TimeoutSec 3).Content.Trim(); [System.IO.File]::WriteAllText('%VER_TMP_REP%', $v) } catch {}" >nul 2>&1
     if exist "!VER_TMP_REP!" ( set /p SVC_VER=<"!VER_TMP_REP!" & del /f /q "!VER_TMP_REP!" >nul 2>&1 )
 )
 
@@ -4537,7 +4551,7 @@ set "DL_TAGID=!RANDOM!!RANDOM!"
 set "DL_HDR=%TEMP%\ub_dlh_!DL_TAGID!.txt"
 set "DL_CODE=%TEMP%\ub_dlc_!DL_TAGID!.txt"
 set "DL_INM=%TEMP%\ub_dli_!DL_TAGID!.txt"
-set "DL_FLAGS=--ipv4 --location --connect-timeout 20 --speed-limit 2048 --speed-time 30 --max-time 900"
+set "DL_FLAGS=--ipv4 --location --proto =https --proto-redir =https --tlsv1.2 --connect-timeout 20 --speed-limit 2048 --speed-time 30 --max-time 900"
 set "DL_INM_OK="
 set "DL_REFZ=!DL_REF!"
 if not defined DL_REFZ set "DL_REFZ=%TEMP%\ub_dl_noref_!DL_TAGID!"
@@ -5197,13 +5211,14 @@ if exist "!UB_SHA_PATH!" (
         goto :UB_END
     )
 ) else (
-    :: File .sha256 non disponibile su GitHub: avvisa ma non blocca
-    echo !ESC![1;33m    [WARN] File SHA256 non disponibile su GitHub per questa release.!ESC![0m
-    echo           Impossibile verificare l'integrita'. Il file potrebbe essere autentico
-    echo           ma non e' possibile confermarlo crittograficamente.
+    :: [v1173.0] FAIL-CLOSED: senza file .sha256 l'installer NON viene usato
+    echo !ESC![1;31m    [ERRORE CRITICO] File SHA256 non disponibile per questa release.!ESC![0m
+    echo      Impossibile verificare l'integrita': installer eliminato, aggiornamento annullato.
+    del /f /q "!UB_INSTALLER_PATH!" >nul 2>&1
+    call :LOGFAIL "CORE" "SHA256 non disponibile per installer Unbound v!UB_CLOUD_VER! - file eliminato, aggiornamento annullato"
+    echo      Proseguo con la versione attuale v!UB_LOCAL_VER!...
     echo.
-    set "UB_SHA_OK=2"
-    call :LOGSTEP "CORE" "WARN: SHA256 non disponibile per Unbound v!UB_CLOUD_VER! - verifica manuale consigliata"
+    goto :UB_END
 )
 
 :: Riepilogo e richiesta conferma prima di avviare il setup
