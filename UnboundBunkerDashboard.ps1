@@ -6341,7 +6341,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.1 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11793,6 +11793,7 @@ $HtmlFleet = @'
   th { text-align: left; color: var(--dim); font-weight: 500; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
   td { padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   td.num { text-align: right; font-family: var(--font-mono); }
+  th.num { text-align: right; }
   tr.tot td { font-weight: 600; border-top: 1px solid var(--border-strong); }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
   .ok { color: var(--green); } .bad { color: var(--red); } .mid { color: var(--amber); } .dim { color: var(--dim); }
@@ -12257,8 +12258,8 @@ $HtmlFleet = @'
         '<td class="num ' + (h.rst > 0 ? 'mid' : '') + '"' + (h.rstLast ? ' title="ultimo: ' + esc(rstTxt(h.rstLast)) + '"' : '') + '>' + fmt(h.rst) + '</td>' +
         (tot ? '<td class="num dim">-</td><td class="num dim">-</td>' : '<td class="num">' + upTxt(h.up) + '</td><td class="num">' + fx(((h.memrr || 0) + (h.memmsg || 0)) / 1048576, 1) + ' MB</td>') + '</tr>';
     }
-    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Query analizzate</th><th>SERVFAIL</th><th>NXDOMAIN</th><th>DNSSEC sicure</th><th>Bogus</th><th>Latenza media</th>' +
-            '<th>Scartate (timeout)</th><th>Coda piena</th><th>Riavvii anomali</th><th>Uptime Unbound</th><th>Cache</th></tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th class="num">Query analizzate</th><th class="num">SERVFAIL</th><th class="num">NXDOMAIN</th><th class="num">DNSSEC sicure</th><th class="num">Bogus</th><th class="num">Latenza media</th>' +
+            '<th class="num">Scartate (timeout)</th><th class="num">Coda piena</th><th class="num">Riavvii anomali</th><th class="num">Uptime Unbound</th><th class="num">Cache</th></tr></thead><tbody>';
     s += row('Tutta la flotta', a, 0, true);
     (d.pcs || []).forEach(function (p) {
       if (!p.h) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="11" class="dim">nessun dato: BAT non ancora aggiornato su questo PC</td></tr>'; return; }
@@ -12278,7 +12279,7 @@ $HtmlFleet = @'
       s += '<div class="rowbar"><span>' + esc(r.n) + '</span><div class="tr"><div class="fi" style="width:' + (r.v / mx * 100).toFixed(1) + '%"></div></div>' +
            '<span class="val">' + fmt(r.v) + ' (' + pct1(pct(r.v, tot)) + ')</span></div>';
     });
-    s += '<div class="tw" style="margin-top:10px"><table><thead><tr><th>PC</th>' + names.map(function (k) { return '<th>' + esc(lab[k] || k) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    s += '<div class="tw" style="margin-top:10px"><table><thead><tr><th>PC</th>' + names.map(function (k) { return '<th class="num">' + esc(lab[k] || k) + '</th>'; }).join('') + '</tr></thead><tbody>';
     (d.pcs || []).forEach(function (p) {
       if (!p.h) { return; }
       var t = 0; names.forEach(function (k) { t += Number((p.h.tq || {})[k] || 0); });
@@ -12309,7 +12310,7 @@ $HtmlFleet = @'
   function envTable(d) {
     var pcs = (d.pcs || []).filter(function (p) { return p.e; });
     if (!pcs.length) { return NO_E; }
-    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Disco C: libero</th><th>RAM disk R: libero</th><th>RAM libera</th><th>Memoria Unbound</th><th>Uptime PC</th><th>Fast Startup</th><th>Riavvio Windows</th><th>Orologio (NTP)</th></tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th class="num">Disco C: libero</th><th class="num">RAM disk R: libero</th><th class="num">RAM libera</th><th class="num">Memoria Unbound</th><th class="num">Uptime PC</th><th>Fast Startup</th><th>Riavvio Windows</th><th class="num">Orologio (NTP)</th></tr></thead><tbody>';
     (d.pcs || []).forEach(function (p) {
       if (!p.e) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="8" class="dim">nessun dato: BAT non ancora aggiornato su questo PC</td></tr>'; return; }
       var e = p.e, m = p.em || {};
@@ -12330,7 +12331,7 @@ $HtmlFleet = @'
   function listsTable(d) {
     var LR = listRef(d), names = Object.keys(LR).sort();
     if (!names.length) { return NO_E; }
-    var s = '<div class="tw"><table><thead><tr><th>PC</th>' + names.map(function (n) { return '<th>' + esc(n) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th>PC</th>' + names.map(function (n) { return '<th class="num">' + esc(n) + '</th>'; }).join('') + '</tr></thead><tbody>';
     (d.pcs || []).forEach(function (p) {
       var L = (p.e || {}).lists;
       if (!L) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="' + names.length + '" class="dim">nessun dato</td></tr>'; return; }
@@ -12358,7 +12359,7 @@ $HtmlFleet = @'
     pcsL.forEach(function (p) { for (var ip in (p.ua || {})) { ips[ip] = 1; any = true; } });
     if (!any) { return '<div class="dim">Nessun dato sugli upstream: serve il BAT aggiornato (UB_FLEET_ENV=1) e il proxy flotta versione 4. Se i PC sono aggiornati, controlla che l\'output di "unbound-control dump_infra" abbia il formato atteso.</div>'; }
     var names = Object.keys(ips).sort();
-    var s = '<div class="tw"><table><thead><tr><th>Upstream</th>' + pcsL.map(function (p) { return '<th>' + esc(p.pc) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th>Upstream</th>' + pcsL.map(function (p) { return '<th class="num">' + esc(p.pc) + '</th>'; }).join('') + '</tr></thead><tbody>';
     names.forEach(function (n) {
       s += '<tr><td title="' + esc(n) + '">' + esc(n) + '</td>';
       pcsL.forEach(function (p) {
@@ -12483,7 +12484,7 @@ $HtmlFleet = @'
     var any = pcs.some(function (p) { return p.ec || p.fb; });
     if (!any) { return (d.v >= 5) ? '<div class="dim">Nessun evento negli ultimi 30 giorni (gli eventi di zona e abuse.ch arrivano solo quando una lista cambia o il download fallisce).</div>' : '<div class="dim">Nessun evento ricevuto: servono il BAT aggiornato (con UB_FLEET_EVENTS=1) e il proxy flotta versione 5.</div>'; }
     var cell = function (v, cls) { return '<td class="num ' + (v > 0 ? cls : '') + '">' + fmt(v) + '</td>'; };
-    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Zone: eventi</th><th>con errore</th><th>con avviso</th><th>abuse.ch: eventi</th><th>con errore</th><th>Watcher: eventi</th><th>falliti</th><th>Avvii</th><th>avvisi</th><th>errori</th><th>Invii con DNS di emergenza</th></tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th class="num">Zone: eventi</th><th class="num">con errore</th><th class="num">con avviso</th><th class="num">abuse.ch: eventi</th><th class="num">con errore</th><th class="num">Watcher: eventi</th><th class="num">falliti</th><th class="num">Avvii</th><th class="num">avvisi</th><th class="num">errori</th><th class="num">Invii con DNS di emergenza</th></tr></thead><tbody>';
     pcs.forEach(function (p) {
       var c = p.ec || { z: 0, ze: 0, zw: 0, a: 0, ae: 0, wd: 0, wf: 0, b: 0, bw: 0, be: 0 };
       s += '<tr><td>' + esc(p.pc) + '</td><td class="num">' + fmt(c.z) + '</td>' + cell(c.ze, 'bad') + cell(c.zw, 'mid') + '<td class="num">' + fmt(c.a) + '</td>' + cell(c.ae, 'bad') +
@@ -12536,10 +12537,15 @@ $HtmlFleet = @'
       if (!a) { return '<td class="num dim">n/d</td>'; }
       return '<td class="num"><div><b>' + bytesTxt(a[0] + a[1]) + '</b></div><div class="dim" style="font-size:11px">&#8595; ' + bytesTxt(a[0]) + ' &middot; &#8593; ' + bytesTxt(a[1]) + '</div></td>';
     };
-    var row = function (name, o, tot) {
-      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td>' + (o ? cell(o.day) + cell(o.wk) + cell(o.mo) + cell(o.yr) + cell(o.tot) : '<td colspan="5" class="dim">nessun dato di traffico per questo PC</td>') + '</tr>';
+    // Anni precedenti = totale dall'inizio del progetto meno l'anno corrente (nessun azzeramento: il totale non riparte mai)
+    var prevYears = function (o) {
+      if (!o || !o.tot || !o.yr) { return null; }
+      return [Math.max(0, Number(o.tot[0]) - Number(o.yr[0])), Math.max(0, Number(o.tot[1]) - Number(o.yr[1]))];
     };
-    var s = '<div class="tw"><table><thead><tr><th>PC</th><th>Oggi</th><th>Ultimi 7 giorni</th><th>Mese corrente</th><th>Anno corrente</th><th>Totale</th></tr></thead><tbody>';
+    var row = function (name, o, tot) {
+      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td>' + (o ? cell(o.day) + cell(o.wk) + cell(o.mo) + cell(o.yr) + cell(prevYears(o)) + cell(o.tot) : '<td colspan="6" class="dim">nessun dato di traffico per questo PC</td>') + '</tr>';
+    };
+    var s = '<div class="tw"><table><thead><tr><th>PC</th><th class="num">Oggi</th><th class="num">Ultimi 7 giorni</th><th class="num">Mese corrente</th><th class="num">Anno corrente</th><th class="num">Anni precedenti</th><th class="num">Totale da inizio progetto</th></tr></thead><tbody>';
     s += row('Tutta la flotta', T.fl, true);
     (d.pcs || []).forEach(function (p) { s += row(p.pc, T.pcs[p.pc], false); });
     return s + '</tbody></table></div>';
@@ -12613,7 +12619,7 @@ $HtmlFleet = @'
       var v = (p.ver || {})[k] || 'n/d', diff = (ref[k] && v !== ref[k]);
       return '<td class="ver' + (diff ? ' diff' : '') + '"' + (diff ? ' title="diversa dalla maggioranza dei PC (' + esc(ref[k]) + ')"' : '') + '>' + esc(v) + '</td>';
     }
-    var s = '<div class="tw"><table><thead><tr><th>Stato</th><th>PC</th><th>Query 30 g</th><th>Bloccate 30 g</th><th>Ultimo report</th><th>Presenza</th><th>Fuori orario</th><th>Rete</th>' +
+    var s = '<div class="tw"><table><thead><tr><th>Stato</th><th>PC</th><th class="num">Query 30 g</th><th class="num">Bloccate 30 g</th><th>Ultimo report</th><th class="num">Presenza</th><th class="num">Fuori orario</th><th>Rete</th>' +
             '<th>BAT</th><th>Unbound</th><th>Servizio</th><th>Dashboard</th><th>Profilo</th></tr></thead><tbody>';
     pcs.forEach(function (p) {
       var st = p.silent ? '<span class="bad"><span class="dot" style="background:#ff5c5c"></span>SILENZIOSO da ' + ago(p.min) + '</span>'
@@ -12638,7 +12644,7 @@ $HtmlFleet = @'
     var pcs = d.pcs || [], n = d.days.length, minFi = 99;
     var rows = pcs.map(function (p) { var f = firstDay(p); if (f < minFi) { minFi = f; } return { name: p.pc, w: wowOf(p.qd, p.bd, f <= n - 15) }; });
     rows.unshift({ name: 'Tutta la flotta', w: wowOf(d.day.q, d.day.blk, minFi <= n - 15), tot: true });
-    var s = '<div class="tw"><table><thead><tr><th></th><th>Query ultimi 7 g</th><th>7 g precedenti</th><th>Variazione</th><th>% blocchi ultimi 7 g</th><th>% blocchi precedenti</th><th>Differenza</th></tr></thead><tbody>';
+    var s = '<div class="tw"><table><thead><tr><th></th><th class="num">Query ultimi 7 g</th><th class="num">7 g precedenti</th><th class="num">Variazione</th><th class="num">% blocchi ultimi 7 g</th><th class="num">% blocchi precedenti</th><th class="num">Differenza</th></tr></thead><tbody>';
     rows.forEach(function (r) {
       var w = r.w, cls = r.tot ? ' class="tot"' : '';
       if (!w.valid) { s += '<tr' + cls + '><td>' + esc(r.name) + '</td><td class="num">' + fmt(w.cq) + '</td><td colspan="5" class="dim">dati insufficienti per il confronto (servono 14 giorni completi)</td></tr>'; return; }
