@@ -12042,6 +12042,108 @@ $HtmlFleet = @'
   html.fx #app.fx-run svg .fx-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: fxDraw 1.5s cubic-bezier(.3,.7,.2,1) .35s forwards; }
   html.fx #app.fx-run svg circle { animation: fxFade .5s ease-out 1.3s backwards; }
   html.fx #app.fx-run .hm .c { animation: fxPop .45s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 11ms + 300ms); }
+
+  /* === IMPAGINAZIONE PROFESSIONALE: solo struttura e leggibilita', nessun dato o logica toccati === */
+  body { max-width: 1560px; margin: 0 auto; line-height: 1.45; }
+  .header-container { margin-bottom: 12px; }
+  .button-row { padding: 10px 14px; margin-bottom: 0; gap: 10px; }
+  .button-row .btn-action { flex: 0 0 auto; padding: 9px 16px; }
+  .button-row #btnLogout { margin-left: auto; }
+
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
+  .kpi { padding: 14px 16px; border-top: 2px solid var(--border-strong); }
+  .kpi .l { font-size: 12.5px; }
+  .kpi .v { font-size: 26px; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi .d { line-height: 1.35; }
+
+  .secnav { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; margin-top: 18px;
+            background: rgba(9,13,19,.9); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            border: 1px solid var(--border-strong); border-radius: 12px; }
+  .secnav button { background: transparent; border: 0; color: var(--dim); padding: 8px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .secnav button:hover { color: var(--text); background: var(--panel-2); }
+  .secnav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .secnav .bdg { display: inline-block; margin-left: 7px; min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--amber); color: #1a1200; font-size: 11px; line-height: 18px; text-align: center; }
+
+  .sec { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--border-strong); scroll-margin-top: 64px; }
+  .sec:first-of-type { border-top: 0; }
+  .sec-h { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .01em; }
+  .sec-d { color: var(--dim); font-size: 13px; margin: 3px 0 4px; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .pair > .card { min-width: 0; }
+  @media (max-width: 1100px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) { body { padding-left: 14px; padding-right: 14px; } .secnav { overflow-x: auto; flex-wrap: nowrap; } .secnav button { white-space: nowrap; } }
+
+  .card { margin-top: 14px; padding: 16px 20px 18px; }
+  .hd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .hd > span:first-child { font-size: 15px; }
+  .hd .note { flex: 1 0 100%; order: 5; line-height: 1.5; max-width: 110ch; }
+  .hd .lg, .hd select { margin-left: auto; }
+
+  table { font-variant-numeric: tabular-nums; }
+  th { white-space: normal; vertical-align: bottom; line-height: 1.25; padding: 9px 12px; background: var(--panel-2); border-bottom: 2px solid var(--border-strong); }
+  td { padding: 10px 12px; }
+  tbody tr:nth-child(even) td { background: rgba(255,255,255,.022); }
+  tbody tr:hover td { background: rgba(79,179,255,.06); }
+  tr.tot td { background: rgba(79,179,255,.08); border-top: 1px solid var(--border-strong); }
+  th:first-child, td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel-2); }
+  td:first-child { background: var(--panel); }
+  tbody tr:nth-child(even) td:first-child { background: #0f151d; }
+  tr.tot td:first-child { background: #0f1c29; }
+  .tw { border-radius: 8px; }
+
+  .notes li { padding: 10px 14px; margin: 6px 0; border: 0; border-left: 3px solid var(--border-strong); background: var(--panel-2); border-radius: 0 8px 8px 0; align-items: center; }
+  .notes li:has(.tag.bad) { border-left-color: var(--red); }
+  .notes li:has(.tag.mid) { border-left-color: var(--amber); }
+  .notes li:has(.tag.ok) { border-left-color: var(--green); }
+  .notes .tag { min-width: 92px; text-align: center; }
+  .ngrp { margin: 22px 0 6px; padding-bottom: 8px; border-bottom: 1px solid var(--border); font-size: 14.5px; }
+  .ngrp:first-child { margin-top: 0; }
+  .ngrp .ackbtn { margin-left: auto; }
+  .acknote { margin: 14px 0 6px; }
+
+  .rowbar { grid-template-columns: 170px 1fr 190px; margin: 8px 0; }
+  .foot { max-width: 110ch; margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--border); line-height: 1.55; }
+
+  /* === IN EVIDENZA + STATO DI SICUREZZA === */
+  .evid { border-color: rgba(255,92,92,.6); background: linear-gradient(180deg, rgba(255,92,92,.09), var(--panel) 65%); }
+  .evid .hd > span:first-child { color: var(--red); font-size: 16px; }
+  .ovr { display: flex; gap: 14px; align-items: center; padding: 14px 16px; margin-bottom: 14px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--panel-2); }
+  .ovr.ok { border-color: rgba(61,220,132,.5); } .ovr.mid { border-color: rgba(255,179,0,.55); } .ovr.bad { border-color: rgba(255,92,92,.65); }
+  .ovr-dot { width: 14px; height: 14px; border-radius: 50%; flex: 0 0 auto; background: var(--dim); }
+  .ovr.ok .ovr-dot { background: var(--green); } .ovr.mid .ovr-dot { background: var(--amber); } .ovr.bad .ovr-dot { background: var(--red); }
+  .ovr-t { font-size: 17px; font-weight: 650; } .ovr-d { color: var(--dim); font-size: 13px; margin-top: 2px; }
+  .chk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .chk { padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 0 8px 8px 0; }
+  .chk.ok { border-left-color: var(--green); } .chk.mid { border-left-color: var(--amber); } .chk.bad { border-left-color: var(--red); }
+  .chk-h { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .chk-s { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .chk-d { color: var(--dim); font-size: 12.5px; margin-top: 3px; line-height: 1.4; }
+
+  /* === BADGE CLICCABILI: portano alla scheda relativa === */
+  .card { scroll-margin-top: 70px; }
+  .lnk { cursor: pointer; }
+  .tag.lnk:hover { filter: brightness(1.35); text-decoration: underline; }
+  .tag.lnk:focus-visible, .chk[data-card]:focus-visible, .kpi.lnk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chk[data-card]:hover, .kpi.lnk:hover { border-color: var(--accent); }
+  @keyframes jumpRing { 0% { box-shadow: 0 0 0 2px var(--accent), 0 0 26px rgba(79,179,255,.5); } 100% { box-shadow: 0 0 0 0 rgba(79,179,255,0); } }
+  .card.jump { animation: jumpRing 1.8s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .card.jump { animation: none; outline: 2px solid var(--accent); } }
+
+  /* === ORARIO DI AGGIORNAMENTO: evidenziato con dissolvenza a ogni aggiornamento === */
+  .upd { display: inline-flex; align-items: baseline; gap: 10px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--panel-2); font-size: 13px; color: var(--dim); }
+  .upd b { font-family: var(--font-mono); font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+  .upd-s { margin-left: 8px; font-size: 12px; color: var(--dim); }
+  .upd.flash { animation: updFade 3s ease-out 1; }
+  .upd.flash b { animation: updTxt 3s ease-out 1; }
+  @keyframes updFade {
+    0%   { background: rgba(45,255,122,.55); border-color: #2dff7a; box-shadow: 0 0 0 0 rgba(45,255,122,.85), 0 0 26px rgba(45,255,122,.75); color: #eafff2; }
+    35%  { background: rgba(45,255,122,.28); border-color: rgba(45,255,122,.8); box-shadow: 0 0 0 10px rgba(45,255,122,0), 0 0 16px rgba(45,255,122,.45); }
+    100% { background: var(--panel-2); border-color: var(--border-strong); box-shadow: 0 0 0 0 rgba(45,255,122,0), 0 0 0 rgba(45,255,122,0); }
+  }
+  @keyframes updTxt { 0% { color: #ffffff; text-shadow: 0 0 14px #2dff7a; } 100% { color: var(--text); text-shadow: 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .upd.flash, .upd.flash b { animation: none; } .upd.flash { border-color: #2dff7a; } }
+  .button-row #btnReload { margin-left: auto; }
+  .hd > .ackbtn { margin-left: auto; }
 </style>
 </head>
 <body>
@@ -12077,7 +12179,7 @@ $HtmlFleet = @'
 </script>
 <div id="banner"></div>
 <div id="app"></div>
-<div class="foot">Un report arriva ogni 2 ore da ciascun PC e copre le 2 ore precedenti. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Giorni e fasce orarie sul fuso Europe/Rome; fascia lavorativa = lun-ven 08-20.</div>
+<div class="foot">Un report arriva ogni 2 ore da ciascun PC e copre le 2 ore precedenti. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Finche' un PC e' silenzioso non vengono generate altre segnalazioni su di lui: ricompaiono quando torna a riportare. Giorni e fasce orarie sul fuso Europe/Rome; fascia lavorativa = lun-ven 08-20.</div>
 
 <script>
 (function () {
@@ -12301,6 +12403,7 @@ $HtmlFleet = @'
   function listRef(d) {   // per ogni lista, i valori (eta', dimensione) di tutti i PC che la riportano
     var ref = {};
     (d.pcs || []).forEach(function (p) {
+      if (p.silent) { return; }
       var L = (p.e || {}).lists || {};
       for (var k in L) { (ref[k] = ref[k] || []).push({ pc: p.pc, age: Number(L[k].age_h), kb: Number(L[k].kb) }); }
     });
@@ -12341,7 +12444,7 @@ $HtmlFleet = @'
         if (!x) { s += '<td class="num dim">-</td>'; return; }
         var others = (LR[n] || []).filter(function (o) { return o.pc !== p.pc; });
         var cls = '', tip = '';
-        if (others.length) {
+        if (others.length && !p.silent) {
           var refKb = median(others.map(function (o) { return o.kb; })), minAge = Math.min.apply(null, others.map(function (o) { return o.age; }));
           if (refKb > 0 && x.kb < refKb * LIST_SIZE_MIN / 100) { cls = 'bad'; tip = 'piu\' piccola degli altri PC (' + kbTxt(refKb) + '): possibile download troncato'; }
           else if (n !== 'root-zone' && Number(x.age_h) - minAge >= LIST_AGE_GAP && Number(x.age_h) >= LIST_AGE_MIN) { cls = 'mid'; tip = 'ferma da piu\' tempo che sugli altri PC (' + ageTxt(minAge) + ')'; }
@@ -12433,8 +12536,9 @@ $HtmlFleet = @'
     fetch('/api/fleet-algo' + (force ? '?run=1' : ''), { cache: 'no-store', headers: { 'X-Bunker-Fleet': '1' } }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && typeof j.running !== 'undefined') {
         algoRun = !!j.running; algoErr = j.err || '';
+        var prevT = algoData ? algoData.t : null;
         if (j.data && j.data.rows) { algoData = j.data; }
-        algoPaint();
+        if (lastData && (algoData ? algoData.t : null) !== prevT) { render(lastData, lastAge); } else { algoPaint(); }
       }
       if (algoTimer) { clearTimeout(algoTimer); }
       algoTimer = setTimeout(function () { loadAlgo(false); }, algoRun ? 4000 : 60000);
@@ -12659,7 +12763,7 @@ $HtmlFleet = @'
   function buildNotes(d, ref) {
     var pcs = d.pcs || [], n = d.days.length, notes = [], t = d.tot || { q: 0, blk: 0 }, fh = hAll(d), LR = listRef(d);
     pcs.forEach(function (p) {
-      if (p.silent) { notes.push({ s: 'bad', tag: 'SILENZIOSO', t: p.pc + ': nessun report da ' + ago(p.min) + '.' }); }
+      if (p.silent) { notes.push({ s: 'bad', tag: 'SILENZIOSO', t: p.pc + ': nessun report da ' + ago(p.min) + '.' }); return; }   // PC spento/senza report: nessun altro controllo ha senso
       if (!p.engine && !p.silent) { notes.push({ s: 'bad', tag: 'MOTORE', t: p.pc + ': nell\'ultimo report il motore Unbound risultava fermo.' }); }
       if (!p.ipv4 && !p.silent) { notes.push({ s: 'mid', tag: 'RETE', t: p.pc + ': nell\'ultimo report la connettivita\' IPv4 risultava assente.' }); }
       var qo = t.q - p.q, bo = t.blk - p.blk;
@@ -12684,7 +12788,7 @@ $HtmlFleet = @'
           if (mine >= others * LAT_FACTOR && mine - others >= LAT_MIN_DIFF) { notes.push({ s: 'mid', tag: 'LATENZA', t: p.pc + ': latenza media di risoluzione ' + Math.round(mine) + ' ms, contro ' + Math.round(others) + ' ms degli altri PC.' }); }
         }
         if (hh.dto > 0 || hh.rle > 0) { notes.push({ s: 'mid', tag: 'CODA', n: hh.dto + hh.rle, t: p.pc + ': ' + fmt(hh.dto) + ' richieste scartate per timeout e coda piena ' + fmt(hh.rle) + ' volte negli ultimi 30 giorni.' }); }
-        if (hh.rst >= 1) { notes.push({ s: hh.rst >= 3 ? 'bad' : 'mid', tag: 'RIAVVII', n: hh.rst, t: p.pc + ': Unbound e\' ripartito da solo ' + fmt(hh.rst) + (hh.rst === 1 ? ' volta' : ' volte') + ' con il PC acceso (ultimo: ' + rstTxt(hh.rstLast) + ').' }); }
+        if (hh.rst >= 1) { notes.push({ s: 'mid', tag: 'RIAVVII', n: hh.rst, t: p.pc + ': Unbound e\' ripartito da solo ' + fmt(hh.rst) + (hh.rst === 1 ? ' volta' : ' volte') + ' con il PC acceso (ultimo: ' + rstTxt(hh.rstLast) + ').' }); }
         if (hh.hq >= MIN_Q && pct(hh.tq.PTR, hh.hq) >= PTR_ALERT) { notes.push({ s: 'info', tag: 'PTR', t: p.pc + ': il ' + pct1(pct(hh.tq.PTR, hh.hq)) + ' delle query e\' di tipo PTR (risoluzione inversa): possibile scansione di rete o software che risolve indirizzi IP.' }); }
         if (hh.unwr >= UNW_ALERT) { notes.push({ s: 'info', tag: 'RISPOSTE NON RICHIESTE', n: hh.unwr, t: p.pc + ': ' + fmt(hh.unwr) + ' risposte DNS non richieste in 30 giorni (a volte tentativi di spoofing, a volte risposte arrivate in ritardo).' }); }
       }
@@ -12751,6 +12855,7 @@ $HtmlFleet = @'
   function archSave(o) { try { localStorage.setItem(ARCH_KEY, JSON.stringify(o)); } catch (e) {} }
 
   function splitNotes(notes, pcs) {
+    var sil = {}; pcs.forEach(function (p) { if (p.silent) { sil[p.pc] = 1; } });
     var ack = ackLoad(), live = {}, vis = [], hid = [], hset = {}, dirty = false, k;
     notes.forEach(function (x) {
       var pc = ''; pcs.forEach(function (p) { if (!pc && x.t.indexOf(p.pc + ': ') === 0) { pc = p.pc; } });
@@ -12761,7 +12866,7 @@ $HtmlFleet = @'
       else if (a && x.n !== undefined && x.n < (a.n || 0)) { a.n = x.n; dirty = true; }                                                 // eventi usciti dalla finestra di 30 giorni
       if (a) { x.at = a.at; hid.push(x); hset[x.key] = 1; } else { vis.push(x); }
     });
-    for (k in ack) { if (!live[k]) { delete ack[k]; dirty = true; } }   // situazione rientrata: se si ripresenta, viene segnalata di nuovo
+    for (k in ack) { if (!live[k] && !sil[k.split('|')[1]]) { delete ack[k]; dirty = true; } }   // situazione rientrata: se si ripresenta, viene segnalata di nuovo
     if (dirty) { ackSave(ack); }
     var H = histLoad(), A = archLoad(), nowT = Date.now(), DAY = 86400000, resv = [], hd = false, ad = false;
     notes.forEach(function (x) {
@@ -12772,7 +12877,7 @@ $HtmlFleet = @'
     });
     Object.keys(H).forEach(function (key) {
       var h = H[key];
-      if (live[key]) { return; }
+      if (live[key] || (h.pc && sil[h.pc])) { return; }   // PC silenzioso: la segnalazione e' solo sospesa, non risolta
       if (!h.res) { h.res = nowT; hd = true; }
       if (nowT - h.res >= DAY) { A.unshift({ key: key, s: h.s, tag: h.tag, t: h.t, pc: h.pc, first: h.first, res: h.res }); delete H[key]; hd = true; ad = true; }
       else { resv.push({ key: key, s: h.s, tag: h.tag, t: h.t, pc: h.pc, first: h.first, res: h.res }); }
@@ -12836,6 +12941,159 @@ $HtmlFleet = @'
     return s;
   }
 
+  // ---- IN EVIDENZA e STATO DI SICUREZZA: calcolati ad ogni disegno dalle segnalazioni correnti, quindi un problema rientrato sparisce da solo ----
+  var SEVR = { info: 0, mid: 1, bad: 2 };
+  function worstOf(notes, tags) {
+    var w = -1, c = 0;
+    notes.forEach(function (x) { if (tags.indexOf(x.tag) >= 0) { c++; if (SEVR[x.s] > w) { w = SEVR[x.s]; } } });
+    return { n: c, s: w < 0 ? 'ok' : (w === 2 ? 'bad' : (w === 1 ? 'mid' : 'info')) };
+  }
+  var evNotes = [];
+  function topHtml(pcs, notes, fa) {
+    var ackE = ackLoad();
+    notes = notes.filter(function (x) { return !ackE[x.key]; });   // eliminate dall'evidenza = prese in visione
+    // SILENZIOSO non e' "grave": i PC spesso sono spenti e non vanno segnalati di continuo
+    var grave = notes.filter(function (x) { return x.s === 'bad' && x.tag !== 'SILENZIOSO'; });
+    evNotes = grave;
+    var act = pcs.filter(function (p) { return !p.silent; }), chk = [];
+    function add(t, st, det) { chk.push({ t: t, s: st, d: det }); }
+    function tags(t, list, okTxt) { var w = worstOf(notes, list); add(t, w.s, w.n ? pl(w.n, 'segnalazione attiva', 'segnalazioni attive') : okTxt); }
+    var noEng = act.filter(function (p) { return !p.engine; }).length;
+    if (!act.length) { add('Motore DNS (Unbound)', 'info', 'nessun PC sta riportando'); }
+    else { add('Motore DNS (Unbound)', noEng ? 'bad' : 'ok', noEng ? noEng + ' su ' + act.length + ' PC con il motore fermo' : 'attivo su tutti i ' + act.length + ' PC che riportano'); }
+    if (fa.n && fa.hq > 0) { add('Validazione DNSSEC', notes.some(function (x) { return x.tag === 'DNSSEC'; }) ? 'mid' : 'ok', pct1(pct(fa.sec, fa.hq)) + ' delle risposte validate, ' + fmt(fa.bog) + ' bogus (30 giorni)'); }
+    else { add('Validazione DNSSEC', 'info', 'dati non ancora disponibili'); }
+    var mxo = null;
+    act.forEach(function (p) { var v = p.e && p.e.ntp_off_ms; if (v !== null && v !== undefined && !isNaN(Number(v))) { var a = Math.abs(Number(v)); if (mxo === null || a > mxo) { mxo = a; } } });
+    if (mxo === null) { add('Orologio sincronizzato (NTP)', 'info', 'dati non disponibili'); }
+    else { add('Orologio sincronizzato (NTP)', mxo >= NTP_BAD ? 'bad' : (mxo >= NTP_WARN ? 'mid' : 'ok'), 'scarto massimo ' + Math.round(mxo) + ' ms (un orologio sfasato fa fallire DNSSEC e TLS)'); }
+    tags('Liste di blocco', ['LISTA', 'ZONE RPZ', 'ABUSE.CH', 'RICARICA A CALDO'], 'complete, integre e aggiornate');
+    tags('Upstream e risoluzione', ['UPSTREAM', 'SERVFAIL', 'LATENZA', 'CODA'], 'risposte regolari, nessun upstream in difficolta\'');
+    tags('Stabilita\' del servizio', ['RIAVVII', 'WATCHER DNS', 'AVVIO'], 'nessun riavvio anomalo o controllo fallito');
+    tags('Rete dei PC', ['RETE', 'DNS DI EMERGENZA'], 'connettivita\' regolare');
+    tags('Risorse dei PC', ['DISCO', 'RAM DISK', 'RAM', 'FAST STARTUP', 'RIAVVIO WINDOWS'], 'disco, RAM e RAM disk nella norma');
+    tags('Versioni allineate', ['VERSIONE'], 'stesse versioni su tutti i PC');
+    var sil = pcs.length - act.length;
+    add('PC che riportano', sil ? 'info' : 'ok', act.length + ' su ' + pcs.length + (sil ? ' (' + sil + ' senza report: spenti o senza rete)' : ''));
+    (function () {
+      if (!(algoData && algoData.rows)) { add('Algoritmi DNSSEC e TLS 1.3', 'info', algoRun ? 'test in corso...' : 'in attesa del primo test'); return; }
+      var rows = algoData.rows, dot = rows.filter(function (r) { return r.kind === 'dot'; }), loc = rows.filter(function (r) { return r.kind === 'local'; })[0], parts = [], worst = 'ok';
+      ALG.forEach(function (a) {
+        var tot = 0, ok = 0, lv = loc ? (loc.r || {})[a[0]] : null;
+        dot.forEach(function (r) { var v = (r.r || {})[a[0]]; if (v && v !== 'nd') { tot++; if (v === 'ok') { ok++; } } });
+        parts.push(a[1] + ' ' + ok + '/' + tot);
+        if (a[0] === 'mldsa44') { return; }   // ML-DSA-44 e' una bozza: "non supportato" non e' un'anomalia
+        if (tot && ok < tot && worst === 'ok') { worst = 'mid'; }
+        if (lv === 'anomalo' || lv === 'noval') { worst = 'bad'; } else if (lv && lv !== 'ok' && lv !== 'nd' && worst === 'ok') { worst = 'mid'; }
+      });
+      var t13 = 0, t13n = 0;
+      dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
+      if (t13n && t13 < t13n && worst === 'ok') { worst = 'mid'; }
+      parts.push('TLS 1.3 ' + t13 + '/' + t13n);
+      add('Algoritmi DNSSEC e TLS 1.3', worst, parts.join(' - ') + ' (resolver che li supportano)');
+    })();
+    var anyBad = grave.length > 0 || chk.some(function (c) { return c.s === 'bad'; }), anyMid = chk.some(function (c) { return c.s === 'mid'; });
+    var o = anyBad ? 'bad' : 'ok';   // senza situazioni gravi lo stato generale e' sempre verde
+    var ot = o === 'bad' ? 'Servono interventi' : 'Sistema regolare';
+    var od = o === 'bad' ? (grave.length ? pl(grave.length, 'situazione grave', 'situazioni gravi') + ' in evidenza' : 'almeno un controllo in errore')
+           : (anyMid ? 'nessuna situazione grave; alcuni controlli hanno avvisi minori (vedi sotto)' : 'nessuna situazione grave, tutti i controlli sono nella norma');
+    var LAB = { ok: ['OK', 'ok'], mid: ['Attenzione', 'mid'], bad: ['Grave', 'bad'], info: ['Info', 'dim'], nd: ['N/D', 'dim'] };
+    var s = '';
+    if (grave.length) {
+      s += '<div class="card evid"><div class="hd"><span>In evidenza</span><span class="note">Solo le situazioni gravi di tutta la flotta. Spariscono da sole quando il problema rientra; con Elimina le togli subito (tornano solo se peggiorano).</span>' + (grave.length > 1 ? '<button class="ackbtn" data-ev="all" style="margin-left:auto">Elimina tutte (' + grave.length + ')</button>' : '') + '</div><ul class="notes">' +
+           grave.map(function (x, i) { return '<li><span class="tag bad">' + esc(x.tag) + '</span><span class="nt">' + esc(x.t) + '</span><button class="ackbtn" data-ev="' + i + '" title="Rimuove la segnalazione finche\' la situazione non peggiora">Elimina</button></li>'; }).join('') + '</ul></div>';
+    }
+    s += '<div class="card"><div class="hd"><span>Stato di sicurezza</span><span class="note">Riepilogo dell\'ultimo report di ogni PC che sta riportando.</span></div>' +
+         '<div class="ovr ' + o + '"><span class="ovr-dot"></span><div><div class="ovr-t">' + ot + '</div><div class="ovr-d">' + esc(od) + '</div></div></div><div class="chk-grid">' +
+         chk.map(function (c) { var l = LAB[c.s]; return '<div class="chk ' + (c.s === 'nd' || c.s === 'info' ? '' : c.s) + '"><div class="chk-h"><span>' + esc(c.t) + '</span><span class="chk-s ' + l[1] + '">' + l[0] + '</span></div><div class="chk-d">' + esc(c.d) + '</div></div>'; }).join('') +
+         '</div></div>';
+    return s;
+  }
+
+  // ---- BADGE CLICCABILI: etichette delle segnalazioni, tessere dello stato di sicurezza e KPI portano alla scheda relativa ----
+  var TAGGO = { 'SILENZIOSO': 'PC', 'MOTORE': 'PC', 'RETE': 'PC', 'BLOCCHI': 'PC', 'VERSIONE': 'PC', 'FUORI ORARIO': 'Quando lavorano', 'TRAFFICO': 'Settimana su settimana',
+    'ASSENZE': 'Bloccate per PC', 'SERVFAIL': 'Salute DNS', 'DNSSEC': 'Salute DNS', 'LATENZA': 'Salute DNS', 'CODA': 'Salute DNS', 'RIAVVII': 'Salute DNS', 'RISPOSTE NON RICHIESTE': 'Salute DNS',
+    'PTR': 'Tipi di query', 'DISCO': 'Ambiente dei PC', 'RAM DISK': 'Ambiente dei PC', 'RAM': 'Ambiente dei PC', 'FAST STARTUP': 'Ambiente dei PC', 'RIAVVIO WINDOWS': 'Ambiente dei PC', 'OROLOGIO': 'Ambiente dei PC',
+    'LISTA': 'Liste RPZ', 'UPSTREAM': 'Upstream DNS', 'ZONE RPZ': 'Eventi dei PC', 'ABUSE.CH': 'Eventi dei PC', 'WATCHER DNS': 'Eventi dei PC', 'AVVIO': 'Eventi dei PC', 'RICARICA A CALDO': 'Eventi dei PC',
+    'DNS DI EMERGENZA': 'Eventi dei PC', 'TRAFFICO ANOMALO': 'Traffico di rete scambiato' };
+  var TILEGO = { 'Motore DNS (Unbound)': 'PC', 'Validazione DNSSEC': 'Salute DNS', 'Orologio sincronizzato (NTP)': 'Ambiente dei PC', 'Liste di blocco': 'Liste RPZ', 'Upstream e risoluzione': 'Upstream DNS',
+    'Stabilita\' del servizio': 'Eventi dei PC', 'Rete dei PC': 'PC', 'Risorse dei PC': 'Ambiente dei PC', 'Algoritmi DNSSEC e TLS 1.3': 'Algoritmi DNSSEC dei resolver', 'Versioni allineate': 'PC', 'PC che riportano': 'PC' };
+  var KPIGO = { 'Segnalazioni': '#s-alert', 'PC che riportano': 'PC', 'Query totali': 'Query al giorno', 'Bloccate': 'Query al giorno', 'Cache hit': 'Query al giorno', 'Latenza DNS media': 'Salute DNS', 'Traffico oggi': 'Traffico di rete scambiato' };
+  function mkLink(el, target) {
+    if (target.charAt(0) === '#') { el.setAttribute('data-go', target.slice(1)); } else { el.setAttribute('data-card', target); }
+    el.setAttribute('tabindex', '0'); el.setAttribute('role', 'link'); el.classList.add('lnk');
+    el.setAttribute('title', target.charAt(0) === '#' ? 'Vai alle segnalazioni' : 'Vai a: ' + target);
+  }
+  function linkify(nodes) {
+    nodes.forEach(function (n) {
+      if (!n.querySelectorAll) { return; }
+      Array.prototype.forEach.call(n.querySelectorAll('.notes .tag'), function (t) { var c = TAGGO[t.textContent.trim()]; if (c) { mkLink(t, c); } });
+      Array.prototype.forEach.call(n.querySelectorAll('.chk'), function (t) { var x = t.querySelector('.chk-h span'), c = x ? TILEGO[x.textContent.trim()] : ''; if (c) { mkLink(t, c); } });
+      Array.prototype.forEach.call(n.querySelectorAll('.kpi'), function (t) { var x = t.querySelector('.l'), c = x ? KPIGO[x.textContent.trim()] : ''; if (c) { mkLink(t, c); } });
+    });
+  }
+  function goCard(name) {
+    var cs = document.querySelectorAll('#app .card'), i, reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (i = 0; i < cs.length; i++) {
+      var hd = cs[i].querySelector('.hd > span'), t = hd ? hd.textContent.trim() : '';
+      if (t === name || (name.length > 3 && t.indexOf(name) === 0)) {
+        cs[i].scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        cs[i].classList.remove('jump'); void cs[i].offsetWidth; cs[i].classList.add('jump');
+        (function (c) { setTimeout(function () { c.classList.remove('jump'); }, 1900); })(cs[i]);
+        return;
+      }
+    }
+  }
+
+  // ---- IMPAGINAZIONE: raggruppa le schede gia' disegnate in sezioni (nessun dato modificato) ----
+  var SECS = [
+    { id: 's-alert', t: 'Da controllare', short: 'Segnalazioni', d: 'Anomalie rilevate in automatico sugli ultimi 30 giorni.', rows: [['Segnalazioni']] },
+    { id: 's-flotta', t: 'Stato della flotta', short: 'Flotta', d: 'Presenza, versioni e ambiente di ogni PC.', rows: [['PC'], ['Ambiente dei PC']] },
+    { id: 's-attivita', t: 'Attivit\u00e0 DNS', short: 'Attivit\u00e0', d: 'Volumi di query, blocchi e orari di lavoro.', rows: [['Query al giorno', 'Percentuale di query bloccate'], ['Settimana su settimana'], ['Tipi di query', 'Blocchi per lista RPZ'], ['Quando lavorano'], ['Bloccate per PC']] },
+    { id: 's-salute', t: 'Salute DNS', short: 'Salute DNS', d: 'Errori, latenza e qualit\u00e0 degli upstream.', rows: [['Salute DNS'], ['Algoritmi DNSSEC'], ['Latenza media', 'SERVFAIL per giorno'], ['Upstream DNS']] },
+    { id: 's-traffico', t: 'Traffico di rete', short: 'Traffico', d: 'Dati scambiati dalle schede fisiche dei PC.', rows: [['Traffico di rete scambiato'], ['Traffico al giorno']] },
+    { id: 's-liste', t: 'Liste ed eventi', short: 'Liste ed eventi', d: 'Aggiornamento delle liste RPZ e registro degli eventi.', rows: [['Liste RPZ'], ['Eventi dei PC'], ['Ultimi eventi']] }
+  ];
+  function layoutApp(tmp, nImp) {
+    var cards = Array.prototype.slice.call(tmp.children).filter(function (c) { return c.classList.contains('card'); });
+    var kp = tmp.querySelector('.kpis'), used = [], out = [], live = [];
+    function title(c) { var x = c.querySelector('.hd > span'); return x ? x.textContent.trim() : ''; }
+    function find(pref) {
+      for (var i = 0; i < cards.length; i++) {
+        var t = title(cards[i]);
+        if (used.indexOf(cards[i]) < 0 && (t === pref || (pref.length > 3 && t.indexOf(pref) === 0))) { used.push(cards[i]); return cards[i]; }
+      }
+      return null;
+    }
+    var topC = [];
+    ['In evidenza', 'Stato di sicurezza'].forEach(function (p) { var c = find(p); if (c) { topC.push(c); } });
+    SECS.forEach(function (S) {
+      var sec = document.createElement('section'), n = 0;
+      sec.className = 'sec'; sec.id = S.id;
+      sec.innerHTML = '<h2 class="sec-h">' + esc(S.t) + '</h2><div class="sec-d">' + esc(S.d) + '</div>';
+      S.rows.forEach(function (row) {
+        var f = row.map(function (p) { return find(p); }).filter(Boolean);
+        if (!f.length) { return; }
+        n += f.length;
+        if (f.length > 1) { var g = document.createElement('div'); g.className = 'pair'; f.forEach(function (c) { g.appendChild(c); }); sec.appendChild(g); }
+        else { sec.appendChild(f[0]); }
+      });
+      S.el = sec; S.n = n; live.push(S);
+    });
+    cards.filter(function (c) { return used.indexOf(c) < 0; }).forEach(function (c) { live[live.length - 1].el.appendChild(c); live[live.length - 1].n++; });
+    var nav = document.createElement('nav');
+    nav.className = 'secnav'; nav.setAttribute('aria-label', 'Sezioni della pagina');
+    nav.innerHTML = live.filter(function (S) { return S.n; }).map(function (S) {
+      return '<button type="button" data-go="' + S.id + '">' + esc(S.short) + (S.id === 's-alert' && nImp ? '<span class="bdg">' + nImp + '</span>' : '') + '</button>';
+    }).join('');
+    topC.forEach(function (c) { out.push(c); });
+    if (kp) { out.push(kp); }
+    out.push(nav);
+    live.forEach(function (S) { if (S.n) { out.push(S.el); } });
+    linkify(out);
+    return out;
+  }
+
   function render(d, age) {
     lastData = d; lastAge = age;
     var pcs = d.pcs || [], now = Date.now(), silent = 0;
@@ -12847,7 +13105,8 @@ $HtmlFleet = @'
                 svc: mode(pcs.map(function (p) { return (p.ver || {}).svc; })), dash: mode(pcs.map(function (p) { return (p.ver || {}).dash; })) };
     var t = d.tot || { q: 0, cache: 0, blk: 0, rep: 0 };
     var fa = hAll(d);
-    var sp = splitNotes(buildNotes(d, ref), pcs);
+    var allN = buildNotes(d, ref);
+    var sp = splitNotes(allN, pcs);
     var nImp = sp.vis.filter(function (x) { return x.s !== 'info'; }).length;
     var s = '<div class="kpis">' +
       '<div class="kpi"><div class="l">Query totali</div><div class="v">' + short(t.q) + '</div><div class="d">' + fmt(t.q) + ' in 30 giorni</div></div>' +
@@ -12857,6 +13116,7 @@ $HtmlFleet = @'
       '<div class="kpi"><div class="l">Latenza DNS media</div><div class="v">' + (fa.recN > 0 ? grp(Math.round(fa.recS / fa.recN)) + ' ms' : 'n/d') + '</div><div class="d">' + (fa.recN > 0 ? 'risposte ricorsive, 30 giorni' : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Traffico oggi</div><div class="v">' + (d.traf ? bytesTxt(d.traf.fl.day[0] + d.traf.fl.day[1]) : 'n/d') + '</div><div class="d">' + (d.traf ? '&#8595; ' + bytesTxt(d.traf.fl.day[0]) + ' &middot; &#8593; ' + bytesTxt(d.traf.fl.day[1]) : 'dati non ancora disponibili') + '</div></div>' +
       '<div class="kpi"><div class="l">Segnalazioni</div><div class="v ' + (nImp ? 'mid' : 'ok') + '">' + nImp + '</div><div class="d">' + (nImp ? 'da guardare qui sotto' : 'nessuna anomalia') + (sp.hid.length ? ' &middot; ' + sp.hid.length + ' in presa visione' : '') + '</div></div></div>';
+    s += topHtml(pcs, allN, fa);
     s += '<div class="card"><div class="hd"><span>Segnalazioni</span><span class="note">calcolate in automatico sui 30 giorni</span></div>' + notesHtml(sp.vis, sp.hid, sp.res, sp.arch) + '</div>';
     s += '<div class="card"><div class="hd"><span>Query al giorno</span><span class="lg"><span><i style="background:#3ddc84"></i>Consentite</span><span><i style="background:#ff5c5c"></i>Bloccate</span></span></div>' + chartDaily(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Percentuale di query bloccate per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + chartPct(d) + '</div>';
@@ -12886,7 +13146,8 @@ $HtmlFleet = @'
     s += '<div class="card"><div class="hd"><span>Quando lavorano i PC</span><span><select id="selPc">' + opts + '</select></span></div><div id="hwBox">' + hourMap(d) + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Blocchi per lista RPZ</span><span class="note">somma di tutti i PC, 30 giorni</span></div>' + chartLists(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Bloccate per PC e giorno</span><span class="note">cella tratteggiata = nessun report</span></div>' + heatmap(d) + '</div>';
-    $('app').innerHTML = s;
+    var tmpL = document.createElement('div'), hostL = $('app'); tmpL.innerHTML = s; hostL.textContent = '';
+    layoutApp(tmpL, nImp).forEach(function (nd) { hostL.appendChild(nd); });
     algoPaint();
     var sel = $('selPc');
     if (sel) {
@@ -12904,7 +13165,13 @@ $HtmlFleet = @'
     }
     setStatus(age);
   }
-  function setStatus(age) { $('status').textContent = 'Aggiornato alle ' + new Date().toLocaleTimeString('it-IT') + ' (dati del proxy di ' + ago(age / 60) + ' fa)'; }
+  function setStatus(age) {
+    var st = $('status'), chip = st.querySelector('.upd');
+    if (!chip) { st.innerHTML = '<span class="upd"><span>Ultimo aggiornamento</span><b></b></span><span class="upd-s"></span>'; chip = st.querySelector('.upd'); }
+    chip.querySelector('b').textContent = new Date().toLocaleTimeString('it-IT');
+    st.querySelector('.upd-s').textContent = 'dati del proxy di ' + ago(age / 60) + ' fa';
+    chip.classList.remove('flash'); void chip.offsetWidth; chip.classList.add('flash');
+  }
 
   function schedule(ms) { if (timer) { clearTimeout(timer); } timer = setTimeout(load, ms); }
   // prossimo secondo multiplo di 5 dell'orologio (:00, :05, :10 ...); +50 ms di margine per partire subito dopo lo scadere
@@ -12954,6 +13221,25 @@ $HtmlFleet = @'
     if (lastData) { render(lastData, lastAge); }
   });
   $('app').addEventListener('click', function (ev) { var t = ev.target; if (t && t.id === 'btnAlgo' && !algoRun) { algoRun = true; algoPaint(); loadAlgo(true); } });
+  $('app').addEventListener('click', function (ev) {
+    var eb = ev.target && ev.target.closest ? ev.target.closest('[data-ev]') : null; if (!eb) { return; }
+    var k = eb.getAttribute('data-ev');
+    ackNotes(k === 'all' ? evNotes.slice() : (evNotes[+k] ? [evNotes[+k]] : []));
+    if (lastData) { render(lastData, lastAge); }
+  });
+  $('app').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-go]') : null; if (!b) { return; }
+    var el = document.getElementById(b.getAttribute('data-go')), rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (el) { el.scrollIntoView({ behavior: rm ? 'auto' : 'smooth', block: 'start' }); }
+  });
+  $('app').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-card]') : null; if (b) { goCard(b.getAttribute('data-card')); }
+  });
+  $('app').addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') { return; }
+    var b = ev.target && ev.target.closest ? ev.target.closest('.lnk') : null; if (!b || ev.target.tagName === 'BUTTON') { return; }
+    ev.preventDefault(); b.click();
+  });
   $('btnReload').addEventListener('click', function () { load(); });
   load();
   loadAlgo(false);
