@@ -6341,7 +6341,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7958,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8849,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.2 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -12043,6 +12043,29 @@ $HtmlFleet = @'
   html.fx #app.fx-run svg circle { animation: fxFade .5s ease-out 1.3s backwards; }
   html.fx #app.fx-run .hm .c { animation: fxPop .45s cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 11ms + 300ms); }
 
+  /* --- dato appena aggiornato: verde brillante + effetto per 5 secondi --- */
+  @keyframes ubFlash {
+    0%   { background-color: rgba(45,255,122,.65); box-shadow: 0 0 0 0 rgba(45,255,122,.95), inset 0 0 0 2px #2dff7a, 0 0 22px 4px rgba(45,255,122,.85); text-shadow: 0 0 14px #2dff7a; }
+    12%  { background-color: rgba(45,255,122,.12); box-shadow: 0 0 0 9px rgba(45,255,122,0), inset 0 0 0 2px #2dff7a, 0 0 6px rgba(45,255,122,.5); text-shadow: 0 0 5px #2dff7a; }
+    24%  { background-color: rgba(45,255,122,.55); box-shadow: 0 0 0 0 rgba(45,255,122,.9), inset 0 0 0 2px #2dff7a, 0 0 20px 3px rgba(45,255,122,.8); text-shadow: 0 0 13px #2dff7a; }
+    36%  { background-color: rgba(45,255,122,.12); box-shadow: 0 0 0 9px rgba(45,255,122,0), inset 0 0 0 2px #2dff7a, 0 0 6px rgba(45,255,122,.5); text-shadow: 0 0 5px #2dff7a; }
+    48%  { background-color: rgba(45,255,122,.45); box-shadow: 0 0 0 0 rgba(45,255,122,.8), inset 0 0 0 2px #2dff7a, 0 0 16px 2px rgba(45,255,122,.7); text-shadow: 0 0 11px #2dff7a; }
+    62%  { background-color: rgba(45,255,122,.12); box-shadow: 0 0 0 8px rgba(45,255,122,0), inset 0 0 0 2px #2dff7a, 0 0 6px rgba(45,255,122,.45); text-shadow: 0 0 5px #2dff7a; }
+    78%  { background-color: rgba(45,255,122,.32); box-shadow: 0 0 0 0 rgba(45,255,122,.6), inset 0 0 0 2px #2dff7a, 0 0 12px rgba(45,255,122,.55); text-shadow: 0 0 9px #2dff7a; }
+    100% { background-color: rgba(45,255,122,.14); box-shadow: 0 0 0 0 rgba(45,255,122,0), inset 0 0 0 2px rgba(45,255,122,.8), 0 0 6px rgba(45,255,122,.4); text-shadow: 0 0 5px #2dff7a; }
+  }
+  @keyframes ubShine { 0% { left: -55%; } 100% { left: 125%; } }
+  .ub-upd { color: #2dff7a !important; font-weight: 700; border-radius: 4px; animation: ubFlash 5s ease-out 1 both; }
+  .ub-upd * { color: #2dff7a !important; }
+  td.ub-upd { position: relative; overflow: hidden; }
+  td.ub-upd::after { content: ''; position: absolute; top: 0; bottom: 0; left: -55%; width: 45%; pointer-events: none;
+                     background: linear-gradient(100deg, transparent, rgba(190,255,215,.75), transparent); animation: ubShine 1.25s linear 4 both; }
+  .hm .c.ub-upd { background: #2dff7a !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .ub-upd { animation: none !important; background-color: rgba(45,255,122,.22); box-shadow: inset 0 0 0 2px #2dff7a; }
+    td.ub-upd::after { display: none; }
+  }
+
   /* === IMPAGINAZIONE PROFESSIONALE: solo struttura e leggibilita', nessun dato o logica toccati === */
   body { max-width: 1560px; margin: 0 auto; line-height: 1.45; }
   .header-container { margin-bottom: 12px; }
@@ -12181,6 +12204,47 @@ $HtmlFleet = @'
 <div id="app"></div>
 <div class="foot">Un report arriva ogni 2 ore da ciascun PC e copre le 2 ore precedenti. Un PC senza report da oltre 3 ore e' segnalato come silenzioso (spento, senza rete o con il servizio fermo). Finche' un PC e' silenzioso non vengono generate altre segnalazioni su di lui: ricompaiono quando torna a riportare. Giorni e fasce orarie sul fuso Europe/Rome; fascia lavorativa = lun-ven 08-20.</div>
 
+<script>
+/* === EVIDENZIA I DATI AGGIORNATI: confronta ogni cella con l'ultimo disegno e colora di verde brillante, per 5 secondi,
+   quelle il cui valore e' cambiato. Solo aspetto: non tocca dati, rete o logica. === */
+var UBHL = (function () {
+  var MS = 5000, prev = null, act = {}, fromLoad = false;
+  function val(e) { return e.classList.contains('c') ? (e.getAttribute('title') || '') : (e.textContent || '').replace(/\s+/g, ' ').trim(); }   // mappe di calore: conta il dato (title), non l'intensita' del colore
+  function collect() {
+    var app = document.getElementById('app'), m = {}, i, j, k, o;
+    if (!app) { return m; }
+    var tabs = app.querySelectorAll('table');
+    for (i = 0; i < tabs.length; i++) {
+      var rows = tabs[i].querySelectorAll('tbody tr'), seen = {};
+      for (j = 0; j < rows.length; j++) {
+        var cells = rows[j].children; if (!cells.length) { continue; }
+        var rk = (cells[0].textContent || '').trim(); seen[rk] = (seen[rk] || 0) + 1;
+        for (k = 0; k < cells.length; k++) { m['t' + i + '|' + rk + '#' + seen[rk] + '|' + k] = cells[k]; }
+      }
+    }
+    o = app.querySelectorAll('.kpi .v, .kpi .d'); for (i = 0; i < o.length; i++) { m['k' + i] = o[i]; }
+    o = app.querySelectorAll('.rowbar .val'); for (i = 0; i < o.length; i++) { var lb = o[i].parentNode.firstElementChild; m['r' + i + '|' + (lb ? lb.textContent : '')] = o[i]; }
+    o = app.querySelectorAll('.hm .c'); for (i = 0; i < o.length; i++) { m['h' + i] = o[i]; }
+    return m;
+  }
+  function snap() { var m = collect(), s = {}, k; for (k in m) { s[k] = val(m[k]); } return s; }
+  function paint(e, t0) {
+    var el = Date.now() - t0; if (el >= MS) { return; }
+    e.classList.add('ub-upd'); e.style.animationDelay = '-' + (el / 1000).toFixed(2) + 's';
+    setTimeout(function () { e.classList.remove('ub-upd'); e.style.animationDelay = ''; }, MS - el + 30);
+  }
+  function mark(before) {
+    var m = collect(), k, now = Date.now(), diff = fromLoad && prev !== null;
+    for (k in m) {
+      if (diff && before && before[k] !== undefined && before[k] !== val(m[k])) { act[k] = now; }
+      if (act[k]) { paint(m[k], act[k]); }
+    }
+    for (k in act) { if (now - act[k] >= MS) { delete act[k]; } }
+    prev = true;
+  }
+  return { snap: snap, mark: mark, load: function (v) { fromLoad = !!v; } };
+})();
+</script>
 <script>
 (function () {
   // Soglie delle segnalazioni (modificabili qui)
@@ -13094,7 +13158,8 @@ $HtmlFleet = @'
     return out;
   }
 
-  function render(d, age) {
+  function render(d, age) { var sn = UBHL.snap(); render0(d, age); UBHL.mark(sn); }
+  function render0(d, age) {
     lastData = d; lastAge = age;
     var pcs = d.pcs || [], now = Date.now(), silent = 0;
     // File .conf che non sono liste attive: example (file di esempio di Unbound) e le liste HaGeZi non piu' scaricate. Mai segnalati ne' mostrati.
@@ -13182,7 +13247,7 @@ $HtmlFleet = @'
       if (j && j.data && j.data.ok) {
         var sig = JSON.stringify(j.data);
         if (lastData && sig === lastSig) { lastAge = j.age || 0; setStatus(lastAge); }
-        else { lastSig = sig; render(j.data, j.age || 0); }
+        else { lastSig = sig; UBHL.load(true); try { render(j.data, j.age || 0); } finally { UBHL.load(false); } }
         setBanner(j.err ? 'Ultimo aggiornamento dal proxy non riuscito (' + j.err + '): mostro l\'ultimo riepilogo disponibile.' : '', 'warn');
         scheduleClock5();
       } else if (j && j.data && !j.data.ok) {
