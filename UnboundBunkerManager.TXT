@@ -60,8 +60,9 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1176.1"
-:: [v1176.1] MESSAGGI DOWNLOAD: i file identici non sovrascritti e i download saltati perche il file locale e recente ora sono distinti nei messaggi di fase e di log (vedi :SAME_NOTE). Solo messaggi, nessuna modifica alla logica.
+set "LOCAL_VER=1177.1"
+:: [v1177.1] DOWNLOAD SENZA CONTROLLO REVOCA COME RIPIEGO + F9/F9B COME LE RPZ: 1) Motore download: se curl esce con rc=35 (schannel CRYPT_E_NO_REVOCATION_CHECK: Windows non raggiunge i server CRL/OCSP del certificato) il tentativo successivo usa --ssl-no-revoke, senza resume perche non e arrivato nessun byte; il tentativo normale resta con controllo di revoca. Tutte le verifiche sul file scaricato restano. Se riesce solo col ripiego, riga in rpz_download.log. 2) F9 (named.cache), F9B (root.zone) e refresh biorario usano CURL_RETRY_Z col file locale come riferimento: se il server risponde 304 l esito e SKIP verde nulla di piu recente e si aggiorna .verificato. 3) F9/F9B: se il download fallisce e il file attuale e valido NON viene piu sovrascritto col backup: esito SKIP verde, WARN solo se il file e vecchio (named.cache 168h, root.zone 72h); il backup si ripristina solo se il file manca o e troppo piccolo.
+:: [v1177.0] VERIFICA LISTE REGISTRATA: quando il server risponde 304 o il file scaricato e identico a quello installato, viene scritto accanto al file un marcatore .verificato. La Dashboard usa la sua data per la freschezza di liste RPZ, root.zone e named.cache, cosi una lista invariata ma appena controllata risulta aggiornata. Se il download fallisce il marcatore non si aggiorna.
 :: [v1173.0] SICUREZZA CRITTOGRAFICA: 1) installer Unbound FAIL-CLOSED: senza file .sha256 l installer viene eliminato e l aggiornamento annullato, niente piu proseguimento con solo avviso. 2) curl: DL_FLAGS ora impone --proto =https --proto-redir =https --tlsv1.2, niente downgrade a HTTP nei redirect e TLS minimo 1.2. 3) Fase 11 unbound-anchor: l esito non e piu sempre OK, se unbound-anchor.exe manca o root.key e assente o vuoto la fase segnala WARN e registra il fallimento, l exit code viene registrato nel log. 4) i 6 controlli versione cloud (version_bat e version_service) con Invoke-WebRequest impostano TLS 1.2/1.3 come tutte le altre chiamate PowerShell.
 :: [v1172.0] HEARTBEAT FLOTTA AD OGNI GIRO DEI TASK: alla fine di ogni task zona RPZ (--refreshzone) e abuse.ch (--refreshabusech) :FLEET_HB invia alla dashboard flotta un evento di tipo hb con lo stato aggiornato del PC (dischi, RAM, eta liste RPZ, upstream, NTP, NIC). Il proxy lo tiene in un foglio live, una riga per PC sovrascritta, senza contarlo come report e senza riempire il foglio events: serve il proxy aggiornato PRIMA di questo BAT. Non usa unbound-control stats e non tocca i contatori, quindi il report biorario resta identico. Solo flotta: nessun invio Telegram, nessuna modifica ai messaggi Telegram. Id evento pc|hb|data-ora-secondi (non collide con quello del report). Se l invio fallisce non si accoda (FLEET_NOQUEUE). Valori non ricalcolabili nei task (IPv4/IPv6, RAM, profilo, versioni) letti da fleet_last_flags.txt scritto da :FLEET_PUSH a ogni report biorario. Interruttore UB_FLEET_HB in cima al file (0 = spento). Solo codice aggiunto, tranne questo numero di versione.
 :: [v1171.0] SEGNALE ONLINE AL BOOT: subito dopo il DNS bootstrap anticipato, quando la rete e gia verificata, :ONLINE_PING invia alla dashboard flotta un evento di tipo online (solo flotta, niente Telegram). Cosi si vede che il PC e acceso e in rete anche se il boot si blocca prima dell evento boot finale. Non viene inviato dal task --scheduled. Non viene accodato se l invio fallisce (FLEET_NOQUEUE) e non tocca il DNS: resta su 1.1.1.1 e 9.9.9.9 fino al ripristino normale. Spento se UB_FLEET_ENABLE o UB_FLEET_EVENTS non sono 1. Solo codice aggiunto: nessuna riga esistente e stata modificata tranne questo numero di versione.
@@ -1431,7 +1432,7 @@ if exist "%UB_DIR%\named.cache" (
     call :FILE_AGE_HOURS "%UB_DIR%\named.cache" NC_AGE
     if !NC_AGE! LSS 24 (
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE: download non necessario, file locale recente di !NC_AGE!h, soglia 24h: !DT_NC!"
+        set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE aggiornato !NC_AGE!h fa: !DT_NC!"
         goto :NC_DONE
     )
 )
@@ -1439,21 +1440,36 @@ if exist "%UB_DIR%\named.cache" (
 :: Se non esiste o e' scaduto (>=24h), prova a scaricarlo
 if exist "%NC_TMP%" del /f /q "%NC_TMP%" >nul 2>&1
 
-call :CURL_RETRY "%NC_URL%" "%NC_TMP%" ""
+call :CURL_RETRY_Z "%NC_URL%" "%NC_TMP%" "" "%UB_DIR%\named.cache"
 set "NC_TRYNOTE="
 if !CURL_TRY_NUM! GTR 1 set "NC_TRYNOTE=  [riuscito al tentativo !CURL_TRY_NUM!/3]"
 if errorlevel 1 (
     if exist "%NC_TMP%" del /f /q "%NC_TMP%" >nul 2>&1
-    if exist "%NCACHE_BAK%" (
+    set "NC_CURSZ=0"
+    if exist "%UB_DIR%\named.cache" for %%I in ("%UB_DIR%\named.cache") do set "NC_CURSZ=%%~zI"
+    if !NC_CURSZ! GEQ 1024 (
+        call :FILE_AGE_HOURS "%UB_DIR%\named.cache" NC_AGE
+        call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
+        if !NC_AGE! GEQ 168 (
+            set "F9_RES=[     WARN     ] NET  >> NAMED.CACHE server non raggiungibile e file vecchio di !NC_AGE!h: !DT_NC!"
+        ) else (
+            set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE server non raggiungibile, mantengo il file attuale: !DT_NC!"
+        )
+    ) else if exist "%NCACHE_BAK%" (
         copy /y "%NCACHE_BAK%" "%UB_DIR%\named.cache" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        set "F9_RES=[     WARN     ] NET  >> NAME.CACHE non scaricato, ripristinato dal backup: !DT_NC!"
+        set "F9_RES=[     WARN     ] NET  >> NAME.CACHE mancante e non scaricato, ripristinato dal backup: !DT_NC!"
     ) else (
         set "F9_RES=[ERR ] NET  >> named.cache non scaricabile e nessun backup disponibile!"
     )
 ) else (
     if not exist "%NC_TMP%" (
-        set "F9_RES=[ERR ] NET  >> NAME.CACHE: curl ok ma file assente."
+        if "!DL_HTTP!"=="304" (
+            call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
+            set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE invariato sul server, nulla di piu' recente: !DT_NC!!NC_TRYNOTE!"
+        ) else (
+            set "F9_RES=[ERR ] NET  >> NAME.CACHE: curl ok ma file assente."
+        )
         goto :NC_DONE
     )
     for %%I in ("%NC_TMP%") do set "NC_SIZE=%%~zI"
@@ -1473,8 +1489,7 @@ if errorlevel 1 (
     ) else (
         del /f /q "%NC_TMP%" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        call :SAME_NOTE
-        set "F9_RES=[     SKIP     ] NET  >> NAME.CACHE identico a quello locale, non sovrascritto: !DT_NC!!SAME_NOTE!"
+        set "F9_RES=[     SKIP     ] NET  >> NAME.CACHE gia' aggiornato, contenuto identico: !DT_NC!"
     )
 )
 :NC_DONE
@@ -1499,7 +1514,7 @@ if exist "%UB_DIR%\root.zone" (
     call :FILE_AGE_HOURS "%UB_DIR%\root.zone" RZ_AGE
     if !RZ_AGE! LSS 12 (
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE: download non necessario, file locale recente di !RZ_AGE!h, soglia 12h: !DT_RZ!"
+        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE aggiornato !RZ_AGE!h fa: !DT_RZ!"
         goto :RZ_DONE
     )
 )
@@ -1507,21 +1522,36 @@ if exist "%UB_DIR%\root.zone" (
 :: Se non esiste o e' scaduto (>=12h), prova a scaricarlo
 if exist "%RZ_TMP%" del /f /q "%RZ_TMP%" >nul 2>&1
 
-call :CURL_RETRY "%RZ_URL%" "%RZ_TMP%" ""
+call :CURL_RETRY_Z "%RZ_URL%" "%RZ_TMP%" "" "%UB_DIR%\root.zone"
 set "RZ_TRYNOTE="
 if !CURL_TRY_NUM! GTR 1 set "RZ_TRYNOTE=  [riuscito al tentativo !CURL_TRY_NUM!/3]"
 if errorlevel 1 (
     if exist "%RZ_TMP%" del /f /q "%RZ_TMP%" >nul 2>&1
-    if exist "%RZONE_BAK%" (
+    set "RZ_CURSZ=0"
+    if exist "%UB_DIR%\root.zone" for %%I in ("%UB_DIR%\root.zone") do set "RZ_CURSZ=%%~zI"
+    if !RZ_CURSZ! GEQ 102400 (
+        call :FILE_AGE_HOURS "%UB_DIR%\root.zone" RZ_AGE
+        call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
+        if !RZ_AGE! GEQ 72 (
+            set "F9B_RES=[     WARN     ] NET  >> ROOT.ZONE server non raggiungibile e file vecchio di !RZ_AGE!h: !DT_RZ!"
+        ) else (
+            set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE server non raggiungibile, mantengo il file attuale: !DT_RZ!"
+        )
+    ) else if exist "%RZONE_BAK%" (
         copy /y "%RZONE_BAK%" "%UB_DIR%\root.zone" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        set "F9B_RES=[     WARN     ] NET  >> ROOT.ZONE non scaricato, ripristinato dal backup: !DT_RZ!"
+        set "F9B_RES=[     WARN     ] NET  >> ROOT.ZONE mancante e non scaricato, ripristinato dal backup: !DT_RZ!"
     ) else (
         set "F9B_RES=[ERR ] NET  >> root.zone non scaricabile e nessun backup disponibile!"
     )
 ) else (
     if not exist "%RZ_TMP%" (
-        set "F9B_RES=[ERR ] NET  >> ROOT.ZONE: curl ok ma file assente."
+        if "!DL_HTTP!"=="304" (
+            call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
+            set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE invariato sul server, nulla di piu' recente: !DT_RZ!!RZ_TRYNOTE!"
+        ) else (
+            set "F9B_RES=[ERR ] NET  >> ROOT.ZONE: curl ok ma file assente."
+        )
         goto :RZ_DONE
     )
     for %%I in ("%RZ_TMP%") do set "RZ_SIZE=%%~zI"
@@ -1541,8 +1571,7 @@ if errorlevel 1 (
     ) else (
         del /f /q "%RZ_TMP%" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        call :SAME_NOTE
-        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE identico a quello locale, non sovrascritto: !DT_RZ!!SAME_NOTE!"
+        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE gia' aggiornato, contenuto identico: !DT_RZ!"
     )
 )
 :RZ_DONE
@@ -1597,8 +1626,7 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_PRO_PLUS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-            call :SAME_NOTE
-            set "F10_RES=[     SKIP     ] NET  >> HaGeZi Pro Plus - RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
+            set "F10_RES=[     SKIP     ] NET  >> HaGeZi Pro Plus - RPZ gia' aggiornato: !DT_HZ!"
         )
     ) else (
         if exist "%HZ_PRO_PLUS%" (
@@ -1746,8 +1774,7 @@ if "!TIF_DL_ERROR!"=="1" (
         ) else (
             del /f /q "%HZ_TIF%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF%" DT_TIF
-            call :SAME_NOTE
-            set "F10B_RES=[     SKIP     ] NET  >> HaGeZi TIF (!TIF_PARTS! files) - RPZ identico a quello locale, non sovrascritto: !DT_TIF!!SAME_NOTE!"
+            set "F10B_RES=[     SKIP     ] NET  >> HaGeZi TIF (!TIF_PARTS! files) - RPZ gia' aggiornato: !DT_TIF!"
         )
     ) else (
         if exist "%HZ_TIF%" (
@@ -1813,8 +1840,7 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_TIF_IPS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-            call :SAME_NOTE
-            set "F10C_RES=[     SKIP     ] NET  >> HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
+            set "F10C_RES=[     SKIP     ] NET  >> HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
         )
     ) else (
         if exist "%HZ_TIF_IPS%" (
@@ -1888,8 +1914,7 @@ if errorlevel 1 (
             del /f /q "%SH_DROP%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP%" DT_DROP
             if "!LG_WARN!"=="" (
-                call :SAME_NOTE
-                set "F10D_RES=[     SKIP     ] NET  >> Spamhaus DROP - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP!!SAME_NOTE!"
+                set "F10D_RES=[     SKIP     ] NET  >> Spamhaus DROP - RPZ-IP gia' aggiornato: !DT_DROP!"
             ) else (
                 set "F10D_RES=[     WARN     ] NET  >> Spamhaus DROP - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP!!LG_WARN!"
             )
@@ -1970,8 +1995,7 @@ if errorlevel 1 (
             del /f /q "%SH_DROP6%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP6%" DT_DROP6
             if "!LG_WARN6!"=="" (
-                call :SAME_NOTE
-                set "F10E_RES=[     SKIP     ] NET  >> Spamhaus DROPv6 - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP6!!SAME_NOTE!"
+                set "F10E_RES=[     SKIP     ] NET  >> Spamhaus DROPv6 - RPZ-IP gia' aggiornato: !DT_DROP6!"
             ) else (
                 set "F10E_RES=[     WARN     ] NET  >> Spamhaus DROPv6 - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP6!!LG_WARN6!"
             )
@@ -2041,8 +2065,7 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_HOSTER%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-            call :SAME_NOTE
-            set "F10G_RES=[     SKIP     ] NET  >> HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
+            set "F10G_RES=[     SKIP     ] NET  >> HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
         )
     ) else (
         if exist "%HZ_HOSTER%" (
@@ -2105,8 +2128,7 @@ if errorlevel 1 (
         ) else (
             del /f /q "%URLHAUS%.tmp" >nul 2>&1
             call :FILE_DATE "%URLHAUS%" DT_URLHAUS
-            call :SAME_NOTE
-            set "F10I_RES=[     SKIP     ] NET  >> abuse.ch URLhaus - RPZ identico a quello locale, non sovrascritto: !DT_URLHAUS!!SAME_NOTE!"
+            set "F10I_RES=[     SKIP     ] NET  >> abuse.ch URLhaus - RPZ gia' aggiornato: !DT_URLHAUS!"
         )
     ) else (
         if exist "%URLHAUS%" (
@@ -2169,8 +2191,7 @@ if errorlevel 1 (
         ) else (
             del /f /q "%THREATFOX%.tmp" >nul 2>&1
             call :FILE_DATE "%THREATFOX%" DT_THREATFOX
-            call :SAME_NOTE
-            set "F10J_RES=[     SKIP     ] NET  >> abuse.ch ThreatFox - RPZ identico a quello locale, non sovrascritto: !DT_THREATFOX!!SAME_NOTE!"
+            set "F10J_RES=[     SKIP     ] NET  >> abuse.ch ThreatFox - RPZ gia' aggiornato: !DT_THREATFOX!"
         )
     ) else (
         if exist "%THREATFOX%" (
@@ -2633,13 +2654,13 @@ if exist "%UB_DIR%\named.cache" (
     if !NC_AGE! LSS 24 (
         set "NC_NEEDS_DL=0"
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        call :LOGSTEP "REFRESH" "named.cache: download non necessario, file locale recente di !NC_AGE!h, soglia 24h: !DT_NC!"
+        call :LOGSTEP "REFRESH" "named.cache aggiornato !NC_AGE!h fa: !DT_NC!"
     )
 )
 if !NC_NEEDS_DL! EQU 1 (
     set "NC_TMP_R=%UB_DIR%\named.cache.tmp"
     if exist "%NC_TMP_R%" del /f /q "%NC_TMP_R%" >nul 2>&1
-    call :CURL_RETRY "https://www.internic.net/domain/named.cache" "%NC_TMP_R%" ""
+    call :CURL_RETRY_Z "https://www.internic.net/domain/named.cache" "%NC_TMP_R%" "" "%UB_DIR%\named.cache"
     set "NCR_TRYNOTE="
     if !CURL_TRY_NUM! GTR 1 set "NCR_TRYNOTE=  [riuscito al tentativo !CURL_TRY_NUM!/3]"
     if not errorlevel 1 (
@@ -2660,13 +2681,14 @@ if !NC_NEEDS_DL! EQU 1 (
                 ) else (
                     del /f /q "%NC_TMP_R%" >nul 2>&1
                     call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-                    call :SAME_NOTE
-                    call :LOGSTEP "REFRESH" "named.cache identico a quello locale, non sovrascritto: !DT_NC!!SAME_NOTE!"
+                    call :LOGSTEP "REFRESH" "named.cache gia' aggiornato, contenuto identico: !DT_NC!"
                 )
             ) else (
                 del /f /q "%NC_TMP_R%" >nul 2>&1
                 call :LOGSTEP "REFRESH" "named.cache: file scaricato troppo piccolo"
             )
+        ) else (
+            call :LOGSTEP "REFRESH" "named.cache invariato sul server, nulla di piu' recente"
         )
     ) else (
         if exist "%UB_DIR%\named.cache" (
@@ -2689,13 +2711,13 @@ if exist "%UB_DIR%\root.zone" (
     if !RZ_AGE! LSS 12 (
         set "RZ_NEEDS_DL=0"
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        call :LOGSTEP "REFRESH" "root.zone: download non necessario, file locale recente di !RZ_AGE!h, soglia 12h: !DT_RZ!"
+        call :LOGSTEP "REFRESH" "root.zone aggiornato !RZ_AGE!h fa: !DT_RZ!"
     )
 )
 if !RZ_NEEDS_DL! EQU 1 (
     set "RZ_TMP_R=%UB_DIR%\root.zone.tmp"
     if exist "%RZ_TMP_R%" del /f /q "%RZ_TMP_R%" >nul 2>&1
-    call :CURL_RETRY "https://www.internic.net/domain/root.zone" "%RZ_TMP_R%" ""
+    call :CURL_RETRY_Z "https://www.internic.net/domain/root.zone" "%RZ_TMP_R%" "" "%UB_DIR%\root.zone"
     set "RZR_TRYNOTE="
     if !CURL_TRY_NUM! GTR 1 set "RZR_TRYNOTE=  [riuscito al tentativo !CURL_TRY_NUM!/3]"
     if not errorlevel 1 (
@@ -2716,13 +2738,14 @@ if !RZ_NEEDS_DL! EQU 1 (
                 ) else (
                     del /f /q "%RZ_TMP_R%" >nul 2>&1
                     call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-                    call :SAME_NOTE
-                    call :LOGSTEP "REFRESH" "root.zone identico a quello locale, non sovrascritto: !DT_RZ!!SAME_NOTE!"
+                    call :LOGSTEP "REFRESH" "root.zone gia' aggiornato, contenuto identico: !DT_RZ!"
                 )
             ) else (
                 del /f /q "%RZ_TMP_R%" >nul 2>&1
                 call :LOGSTEP "REFRESH" "root.zone: file scaricato troppo piccolo"
             )
+        ) else (
+            call :LOGSTEP "REFRESH" "root.zone invariato sul server, nulla di piu' recente"
         )
     ) else (
         if exist "%UB_DIR%\root.zone" (
@@ -2830,8 +2853,7 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%URLHAUS%.tmp" >nul 2>&1
             call :FILE_DATE "%URLHAUS%" DT_URLHAUS
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch URLhaus - RPZ identico a quello locale, non sovrascritto: !DT_URLHAUS!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch URLhaus - RPZ gia' aggiornato: !DT_URLHAUS!"
         )
     ) else (
         call :FILE_DATE "%URLHAUS%" DT_URLHAUS
@@ -2875,8 +2897,7 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%THREATFOX%.tmp" >nul 2>&1
             call :FILE_DATE "%THREATFOX%" DT_THREATFOX
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch ThreatFox - RPZ identico a quello locale, non sovrascritto: !DT_THREATFOX!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch ThreatFox - RPZ gia' aggiornato: !DT_THREATFOX!"
         )
     ) else (
         call :FILE_DATE "%THREATFOX%" DT_THREATFOX
@@ -3030,8 +3051,7 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/pro.plus.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/pro.plus.txt" "%HZ_PRO_PLUS%.tmp" "!RES_JSDELIVR!" "%HZ_PRO_PLUS%"
 if not errorlevel 1 if not exist "%HZ_PRO_PLUS%.tmp" if exist "%HZ_PRO_PLUS%" (
     call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-    call :SAME_NOTE
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ gia' aggiornato: !DT_HZ!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3056,8 +3076,7 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_PRO_PLUS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ gia' aggiornato: !DT_HZ!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3100,8 +3119,7 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/tif-ips.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/tif-ips.txt" "%HZ_TIF_IPS%.tmp" "!RES_JSDELIVR!" "%HZ_TIF_IPS%"
 if not errorlevel 1 if not exist "%HZ_TIF_IPS%.tmp" if exist "%HZ_TIF_IPS%" (
     call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-    call :SAME_NOTE
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3126,8 +3144,7 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_TIF_IPS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3170,8 +3187,7 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/hoster.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/hoster.txt" "%HZ_HOSTER%.tmp" "!RES_JSDELIVR!" "%HZ_HOSTER%"
 if not errorlevel 1 if not exist "%HZ_HOSTER%.tmp" if exist "%HZ_HOSTER%" (
     call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-    call :SAME_NOTE
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3196,8 +3212,7 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_HOSTER%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3277,8 +3292,7 @@ if not errorlevel 1 (
             del /f /q "%SH_DROP%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP%" DT_DROP
             if "!LG_WARN!"=="" (
-                call :SAME_NOTE
-                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROP - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP!!SAME_NOTE!"
+                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROP - RPZ-IP gia' aggiornato: !DT_DROP!"
                 set "ZN_ST1=SKIP"
             ) else (
                 call :LOGSTEP "REFRESH" "[     WARN     ] Spamhaus DROP - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP!!LG_WARN!"
@@ -3348,8 +3362,7 @@ if not errorlevel 1 (
             del /f /q "%SH_DROP6%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP6%" DT_DROP6
             if "!LG_WARN6!"=="" (
-                call :SAME_NOTE
-                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROPv6 - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP6!!SAME_NOTE!"
+                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROPv6 - RPZ-IP gia' aggiornato: !DT_DROP6!"
                 set "ZN_ST2=SKIP"
             ) else (
                 call :LOGSTEP "REFRESH" "[     WARN     ] Spamhaus DROPv6 - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP6!!LG_WARN6!"
@@ -3466,6 +3479,7 @@ if "!TIF_DL_ERROR!"=="1" (
     )
 ) else (
     if not "!TIF_ANY_NEW!"=="1" if exist "%HZ_TIF%" (
+        >"%HZ_TIF%.verificato" echo ok
         call :FILE_DATE "%HZ_TIF%" DT_TIF
         call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF (!TIF_PARTS! files) - nessuna parte cambiata: !DT_TIF!"
         set "ZN_ST1=SKIP"
@@ -3504,8 +3518,7 @@ if "!TIF_DL_ERROR!"=="1" (
         ) else (
             del /f /q "%HZ_TIF%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF%" DT_TIF
-            call :SAME_NOTE
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF (!TIF_PARTS! files) - RPZ identico a quello locale, non sovrascritto: !DT_TIF!!SAME_NOTE!"
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF (!TIF_PARTS! files) - RPZ gia' aggiornato: !DT_TIF!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3868,7 +3881,7 @@ exit /b 0
 set "FLEET_ENVF=%TEMP%\ub_fleet_env.json"
 if exist "%FLEET_ENVF%" del /f /q "%FLEET_ENVF%" >nul 2>&1
 if not "!UB_FLEET_ENV!"=="1" exit /b 0
-powershell -NoProfile -Command "$ErrorActionPreference = 'SilentlyContinue'; $o = [ordered]@{}; $dir = $env:UB_DIR; $now = Get-Date; function RunTo($exe, $a, $ms) { try { $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.Arguments = $a; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true; $p = [Diagnostics.Process]::Start($psi); $t = $p.StandardOutput.ReadToEndAsync(); if (-not $p.WaitForExit($ms)) { try { $p.Kill() } catch {}; return $null }; return $t.Result } catch { return $null } }; try { $os = Get-CimInstance Win32_OperatingSystem; $o.ram_free_pct = [math]::Round($os.FreePhysicalMemory / $os.TotalVisibleMemorySize * 100, 1); $o.pc_up_h = [math]::Round(($now - $os.LastBootUpTime).TotalHours, 1) } catch {}; try { $c = New-Object IO.DriveInfo('C'); $o.c_free_gb = [math]::Round($c.AvailableFreeSpace / 1GB, 1); $o.c_free_pct = [math]::Round($c.AvailableFreeSpace / $c.TotalSize * 100, 1) } catch {}; try { $r = New-Object IO.DriveInfo('R'); if ($r.IsReady) { $o.r_free_mb = [math]::Round($r.AvailableFreeSpace / 1MB, 0); $o.r_size_mb = [math]::Round($r.TotalSize / 1MB, 0); $o.r_free_pct = [math]::Round($r.AvailableFreeSpace / $r.TotalSize * 100, 1) } } catch {}; try { $o.fast_startup = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled } catch {}; try { $rp = 0; if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $rp = 1 }; if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $rp = 1 }; $o.reboot_pending = $rp } catch {}; try { $p = Get-Process -Name unbound -ErrorAction Stop | Select-Object -First 1; $o.ub_ws_mb = [math]::Round($p.WorkingSet64 / 1MB, 0) } catch {}; try { $ls = [ordered]@{}; foreach ($f in [IO.Directory]::GetFiles($dir, '*.conf')) { $n = [IO.Path]::GetFileNameWithoutExtension($f); if (($n -eq 'service') -or ($n -like '*.bak*')) { continue }; $fi = New-Object IO.FileInfo($f); $ls[$n] = [ordered]@{ age_h = [math]::Round(($now - $fi.LastWriteTime).TotalHours, 1); kb = [math]::Round($fi.Length / 1KB, 0) } }; $rz = Join-Path $dir 'root.zone'; if ([IO.File]::Exists($rz)) { $fi = New-Object IO.FileInfo($rz); $ls['root-zone'] = [ordered]@{ age_h = [math]::Round(($now - $fi.LastWriteTime).TotalHours, 1); kb = [math]::Round($fi.Length / 1KB, 0) } }; $o.lists = $ls } catch {}; try { $t = RunTo (Join-Path $dir 'unbound-control.exe') 'dump_infra' 8000; if ($t) { $ups = @(); foreach ($ln in ($t -split [char]10)) { $m = [regex]::Match($ln, '(\S+)\s+\S+\s+ttl\s+\d+\s+ping\s+(\d+)\s+var\s+\d+\s+rtt\s+\d+\s+rto\s+\d+\s+tA\s+(\d+)\s+tAAAA\s+(\d+)\s+tother\s+(\d+)'); if ($m.Success) { $ups += [ordered]@{ ip = $m.Groups[1].Value; rtt = [int]$m.Groups[2].Value; to = ([int]$m.Groups[3].Value + [int]$m.Groups[4].Value + [int]$m.Groups[5].Value) } } }; if ($ups.Count -gt 0) { $o.ups = @($ups | Sort-Object { $_.rtt } -Descending | Select-Object -First 8) } } } catch {}; try { $w = RunTo 'w32tm.exe' '/stripchart /computer:ntp.inrim.it /samples:1 /dataonly' 8000; if ($w) { $m = [regex]::Match($w, '([+-]\d+[.,]\d+)s'); if ($m.Success) { $o.ntp_off_ms = [math]::Round([double]::Parse($m.Groups[1].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) * 1000, 0) } } } catch {}; try { $nl = @(); foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { if ($nic.OperationalStatus.ToString() -ne 'Up') { continue }; $nt = $nic.NetworkInterfaceType.ToString(); if (($nt -eq 'Loopback') -or ($nt -eq 'Tunnel')) { continue }; if (($nic.Name + ' ' + $nic.Description) -match 'Virtual|vEthernet|VPN|Hyper-V|VMware|VirtualBox|Bluetooth|Pseudo|TAP-Windows|Wintun|WireGuard|Teredo|ISATAP|Loopback') { continue }; $ns = $nic.GetIPStatistics(); $nid = $nic.Id.Trim('{', '}'); if ($nid.Length -gt 13) { $nid = $nid.Substring(0, 13) }; $nl += [ordered]@{ i = $nid; rx = [int64]$ns.BytesReceived; tx = [int64]$ns.BytesSent } }; if ($nl.Count -gt 0) { $o.nics = $nl } } catch {}; $o | ConvertTo-Json -Depth 6 -Compress | Out-File -LiteralPath $env:FLEET_ENVF -Encoding ascii" >nul 2>&1
+powershell -NoProfile -Command "$ErrorActionPreference = 'SilentlyContinue'; $o = [ordered]@{}; $dir = $env:UB_DIR; $now = Get-Date; function RunTo($exe, $a, $ms) { try { $psi = New-Object Diagnostics.ProcessStartInfo; $psi.FileName = $exe; $psi.Arguments = $a; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true; $p = [Diagnostics.Process]::Start($psi); $t = $p.StandardOutput.ReadToEndAsync(); if (-not $p.WaitForExit($ms)) { try { $p.Kill() } catch {}; return $null }; return $t.Result } catch { return $null } }; try { $os = Get-CimInstance Win32_OperatingSystem; $o.ram_free_pct = [math]::Round($os.FreePhysicalMemory / $os.TotalVisibleMemorySize * 100, 1); $o.pc_up_h = [math]::Round(($now - $os.LastBootUpTime).TotalHours, 1) } catch {}; try { $c = New-Object IO.DriveInfo('C'); $o.c_free_gb = [math]::Round($c.AvailableFreeSpace / 1GB, 1); $o.c_free_pct = [math]::Round($c.AvailableFreeSpace / $c.TotalSize * 100, 1) } catch {}; try { $r = New-Object IO.DriveInfo('R'); if ($r.IsReady) { $o.r_free_mb = [math]::Round($r.AvailableFreeSpace / 1MB, 0); $o.r_size_mb = [math]::Round($r.TotalSize / 1MB, 0); $o.r_free_pct = [math]::Round($r.AvailableFreeSpace / $r.TotalSize * 100, 1) } } catch {}; try { $o.fast_startup = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled } catch {}; try { $rp = 0; if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $rp = 1 }; if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $rp = 1 }; $o.reboot_pending = $rp } catch {}; try { $p = Get-Process -Name unbound -ErrorAction Stop | Select-Object -First 1; $o.ub_ws_mb = [math]::Round($p.WorkingSet64 / 1MB, 0) } catch {}; try { $ls = [ordered]@{}; foreach ($f in [IO.Directory]::GetFiles($dir, '*.conf')) { $n = [IO.Path]::GetFileNameWithoutExtension($f); if (($n -eq 'service') -or ($n -like '*.bak*')) { continue }; $fi = New-Object IO.FileInfo($f); $t = $fi.LastWriteTime; $v = New-Object IO.FileInfo($f + '.verificato'); if ($v.Exists -and $v.LastWriteTime -gt $t) { $t = $v.LastWriteTime }; $ls[$n] = [ordered]@{ age_h = [math]::Round(($now - $t).TotalHours, 1); kb = [math]::Round($fi.Length / 1KB, 0) } }; $rz = Join-Path $dir 'root.zone'; if ([IO.File]::Exists($rz)) { $fi = New-Object IO.FileInfo($rz); $t = $fi.LastWriteTime; $v = New-Object IO.FileInfo($rz + '.verificato'); if ($v.Exists -and $v.LastWriteTime -gt $t) { $t = $v.LastWriteTime }; $ls['root-zone'] = [ordered]@{ age_h = [math]::Round(($now - $t).TotalHours, 1); kb = [math]::Round($fi.Length / 1KB, 0) } }; $o.lists = $ls } catch {}; try { $t = RunTo (Join-Path $dir 'unbound-control.exe') 'dump_infra' 8000; if ($t) { $ups = @(); foreach ($ln in ($t -split [char]10)) { $m = [regex]::Match($ln, '(\S+)\s+\S+\s+ttl\s+\d+\s+ping\s+(\d+)\s+var\s+\d+\s+rtt\s+\d+\s+rto\s+\d+\s+tA\s+(\d+)\s+tAAAA\s+(\d+)\s+tother\s+(\d+)'); if ($m.Success) { $ups += [ordered]@{ ip = $m.Groups[1].Value; rtt = [int]$m.Groups[2].Value; to = ([int]$m.Groups[3].Value + [int]$m.Groups[4].Value + [int]$m.Groups[5].Value) } } }; if ($ups.Count -gt 0) { $o.ups = @($ups | Sort-Object { $_.rtt } -Descending | Select-Object -First 8) } } } catch {}; try { $w = RunTo 'w32tm.exe' '/stripchart /computer:ntp.inrim.it /samples:1 /dataonly' 8000; if ($w) { $m = [regex]::Match($w, '([+-]\d+[.,]\d+)s'); if ($m.Success) { $o.ntp_off_ms = [math]::Round([double]::Parse($m.Groups[1].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) * 1000, 0) } } } catch {}; try { $nl = @(); foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { if ($nic.OperationalStatus.ToString() -ne 'Up') { continue }; $nt = $nic.NetworkInterfaceType.ToString(); if (($nt -eq 'Loopback') -or ($nt -eq 'Tunnel')) { continue }; if (($nic.Name + ' ' + $nic.Description) -match 'Virtual|vEthernet|VPN|Hyper-V|VMware|VirtualBox|Bluetooth|Pseudo|TAP-Windows|Wintun|WireGuard|Teredo|ISATAP|Loopback') { continue }; $ns = $nic.GetIPStatistics(); $nid = $nic.Id.Trim('{', '}'); if ($nid.Length -gt 13) { $nid = $nid.Substring(0, 13) }; $nl += [ordered]@{ i = $nid; rx = [int64]$ns.BytesReceived; tx = [int64]$ns.BytesSent } }; if ($nl.Count -gt 0) { $o.nics = $nl } } catch {}; $o | ConvertTo-Json -Depth 6 -Compress | Out-File -LiteralPath $env:FLEET_ENVF -Encoding ascii" >nul 2>&1
 exit /b 0
 
 :: ==================================================================
@@ -4379,13 +4392,8 @@ if not exist "%~1" exit /b 1
 if not exist "%~2" exit /b 1
 fc /b "%~1" "%~2" >nul 2>&1
 if errorlevel 1 exit /b 1
-exit /b 0
-
-:: [SAME_NOTE] Spiega PERCHE' un file identico non viene sovrascritto: 304 = il server ha detto
-:: invariato e non si e' scaricato nulla; altrimenti il file e' stato scaricato in .tmp, confrontato
-:: con fc /b, trovato identico e scartato. Va chiamata subito dopo il download (usa DL_HTTP).
-:SAME_NOTE
-if "!DL_HTTP!"=="304" (set "SAME_NOTE=  [download non eseguito: il server conferma file invariato]") else set "SAME_NOTE=  [scaricato e confrontato: contenuto identico, nessuna sovrascrittura]"
+:: [v1177.0] identico: verifica riuscita (non se il download e fallito, es. copia .lastgood)
+if not "!CURL_TRY_NUM!"=="0" >"%~2.verificato" echo ok
 exit /b 0
 
 :: [v1131.0] Rotazione dei backup a rinomina, SOLO quando il file sta per essere sostituito
@@ -4487,6 +4495,8 @@ set "DLE_XA1=%~4"
 set "DLE_XA2=%~5"
 set "DLE_REF=%~6"
 set "DL_NOTFOUND=0"
+set "DL_NOREVOKE=0"
+set "DLE_REDO0=0"
 set "DL_HTTP=000"
 set "DL_WHY="
 :: [ABUSE.CH] URL vuoto: fallisce subito, senza curl
@@ -4513,6 +4523,7 @@ if "!DLE_SRC!"=="2" set /a DLE_TN+=3
 set "CURL_TRY_NUM=!DLE_TN!"
 set "DL_RESUME=1"
 if !DLE_K! EQU 1 set "DL_RESUME=0"
+if "!DLE_REDO0!"=="1" set "DL_RESUME=0"
 if "!DLE_SRC!"=="2" goto :DLE_SRC2
 set "DL_URL=!DLE_URL1!"
 set "DL_XARGS=!DLE_XA1!"
@@ -4530,6 +4541,11 @@ if exist "!DLE_OUT!" for %%I in ("!DLE_OUT!") do set "DLE_SZ0=%%~zI"
 call :DL_ONE
 if not errorlevel 1 goto :DLE_OK
 if "!DL_NOTFOUND!"=="1" goto :DLE_FAIL
+set "DLE_REDO0=0"
+if "!DL_RC!"=="35" (
+    set "DL_NOREVOKE=1"
+    set "DLE_REDO0=1"
+)
 set "DLE_SZ1=0"
 if exist "!DLE_OUT!" for %%I in ("!DLE_OUT!") do set "DLE_SZ1=%%~zI"
 if !DLE_SZ1! GTR !DLE_SZ0! (
@@ -4555,6 +4571,7 @@ ping -n !DLE_PN! 127.0.0.1 >nul
 goto :DLE_LOOP
 :DLE_OK
 if "!DL_PRIMARY!"=="0" if defined DLE_REF if exist "!DLE_REF!.etag" del /f /q "!DLE_REF!.etag" >nul 2>&1
+if "!DL_NOREVOKE!"=="1" if defined UB_DIR >>"!UB_DIR!\rpz_download.log" echo %date% %time% OK solo senza controllo revoca, ripiego dopo rc=35: !DLE_OUT!
 exit /b 0
 :DLE_FAIL
 if exist "!DLE_OUT!" del /f /q "!DLE_OUT!" >nul 2>&1
@@ -4583,6 +4600,7 @@ set "DL_HDR=%TEMP%\ub_dlh_!DL_TAGID!.txt"
 set "DL_CODE=%TEMP%\ub_dlc_!DL_TAGID!.txt"
 set "DL_INM=%TEMP%\ub_dli_!DL_TAGID!.txt"
 set "DL_FLAGS=--ipv4 --location --proto =https --proto-redir =https --tlsv1.2 --connect-timeout 20 --speed-limit 2048 --speed-time 30 --max-time 900"
+if "!DL_NOREVOKE!"=="1" set "DL_FLAGS=!DL_FLAGS! --ssl-no-revoke"
 set "DL_INM_OK="
 set "DL_REFZ=!DL_REF!"
 if not defined DL_REFZ set "DL_REFZ=%TEMP%\ub_dl_noref_!DL_TAGID!"
@@ -4630,6 +4648,7 @@ set "DL_WHY=curl ok ma file assente"
 goto :DLO_FAIL
 :DLO_304
 if exist "!DL_OUT!" del /f /q "!DL_OUT!" >nul 2>&1
+if defined DL_REF >"!DL_REF!.verificato" echo ok
 goto :DLO_OK
 :DLO_VERIFY
 call :DL_VERIFY
