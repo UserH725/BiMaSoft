@@ -60,7 +60,8 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1176.0"
+set "LOCAL_VER=1176.1"
+:: [v1176.1] MESSAGGI DOWNLOAD: i file identici non sovrascritti e i download saltati perche il file locale e recente ora sono distinti nei messaggi di fase e di log (vedi :SAME_NOTE). Solo messaggi, nessuna modifica alla logica.
 :: [v1173.0] SICUREZZA CRITTOGRAFICA: 1) installer Unbound FAIL-CLOSED: senza file .sha256 l installer viene eliminato e l aggiornamento annullato, niente piu proseguimento con solo avviso. 2) curl: DL_FLAGS ora impone --proto =https --proto-redir =https --tlsv1.2, niente downgrade a HTTP nei redirect e TLS minimo 1.2. 3) Fase 11 unbound-anchor: l esito non e piu sempre OK, se unbound-anchor.exe manca o root.key e assente o vuoto la fase segnala WARN e registra il fallimento, l exit code viene registrato nel log. 4) i 6 controlli versione cloud (version_bat e version_service) con Invoke-WebRequest impostano TLS 1.2/1.3 come tutte le altre chiamate PowerShell.
 :: [v1172.0] HEARTBEAT FLOTTA AD OGNI GIRO DEI TASK: alla fine di ogni task zona RPZ (--refreshzone) e abuse.ch (--refreshabusech) :FLEET_HB invia alla dashboard flotta un evento di tipo hb con lo stato aggiornato del PC (dischi, RAM, eta liste RPZ, upstream, NTP, NIC). Il proxy lo tiene in un foglio live, una riga per PC sovrascritta, senza contarlo come report e senza riempire il foglio events: serve il proxy aggiornato PRIMA di questo BAT. Non usa unbound-control stats e non tocca i contatori, quindi il report biorario resta identico. Solo flotta: nessun invio Telegram, nessuna modifica ai messaggi Telegram. Id evento pc|hb|data-ora-secondi (non collide con quello del report). Se l invio fallisce non si accoda (FLEET_NOQUEUE). Valori non ricalcolabili nei task (IPv4/IPv6, RAM, profilo, versioni) letti da fleet_last_flags.txt scritto da :FLEET_PUSH a ogni report biorario. Interruttore UB_FLEET_HB in cima al file (0 = spento). Solo codice aggiunto, tranne questo numero di versione.
 :: [v1171.0] SEGNALE ONLINE AL BOOT: subito dopo il DNS bootstrap anticipato, quando la rete e gia verificata, :ONLINE_PING invia alla dashboard flotta un evento di tipo online (solo flotta, niente Telegram). Cosi si vede che il PC e acceso e in rete anche se il boot si blocca prima dell evento boot finale. Non viene inviato dal task --scheduled. Non viene accodato se l invio fallisce (FLEET_NOQUEUE) e non tocca il DNS: resta su 1.1.1.1 e 9.9.9.9 fino al ripristino normale. Spento se UB_FLEET_ENABLE o UB_FLEET_EVENTS non sono 1. Solo codice aggiunto: nessuna riga esistente e stata modificata tranne questo numero di versione.
@@ -1430,7 +1431,7 @@ if exist "%UB_DIR%\named.cache" (
     call :FILE_AGE_HOURS "%UB_DIR%\named.cache" NC_AGE
     if !NC_AGE! LSS 24 (
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE aggiornato !NC_AGE!h fa: !DT_NC!"
+        set "F9_RES=[     SKIP     ] NET  >> NAMED.CACHE: download non necessario, file locale recente di !NC_AGE!h, soglia 24h: !DT_NC!"
         goto :NC_DONE
     )
 )
@@ -1472,7 +1473,8 @@ if errorlevel 1 (
     ) else (
         del /f /q "%NC_TMP%" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        set "F9_RES=[     SKIP     ] NET  >> NAME.CACHE gia' aggiornato, contenuto identico: !DT_NC!"
+        call :SAME_NOTE
+        set "F9_RES=[     SKIP     ] NET  >> NAME.CACHE identico a quello locale, non sovrascritto: !DT_NC!!SAME_NOTE!"
     )
 )
 :NC_DONE
@@ -1497,7 +1499,7 @@ if exist "%UB_DIR%\root.zone" (
     call :FILE_AGE_HOURS "%UB_DIR%\root.zone" RZ_AGE
     if !RZ_AGE! LSS 12 (
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE aggiornato !RZ_AGE!h fa: !DT_RZ!"
+        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE: download non necessario, file locale recente di !RZ_AGE!h, soglia 12h: !DT_RZ!"
         goto :RZ_DONE
     )
 )
@@ -1539,7 +1541,8 @@ if errorlevel 1 (
     ) else (
         del /f /q "%RZ_TMP%" >nul 2>&1
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE gia' aggiornato, contenuto identico: !DT_RZ!"
+        call :SAME_NOTE
+        set "F9B_RES=[     SKIP     ] NET  >> ROOT.ZONE identico a quello locale, non sovrascritto: !DT_RZ!!SAME_NOTE!"
     )
 )
 :RZ_DONE
@@ -1594,7 +1597,8 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_PRO_PLUS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-            set "F10_RES=[     SKIP     ] NET  >> HaGeZi Pro Plus - RPZ gia' aggiornato: !DT_HZ!"
+            call :SAME_NOTE
+            set "F10_RES=[     SKIP     ] NET  >> HaGeZi Pro Plus - RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
         )
     ) else (
         if exist "%HZ_PRO_PLUS%" (
@@ -1742,7 +1746,8 @@ if "!TIF_DL_ERROR!"=="1" (
         ) else (
             del /f /q "%HZ_TIF%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF%" DT_TIF
-            set "F10B_RES=[     SKIP     ] NET  >> HaGeZi TIF (!TIF_PARTS! files) - RPZ gia' aggiornato: !DT_TIF!"
+            call :SAME_NOTE
+            set "F10B_RES=[     SKIP     ] NET  >> HaGeZi TIF (!TIF_PARTS! files) - RPZ identico a quello locale, non sovrascritto: !DT_TIF!!SAME_NOTE!"
         )
     ) else (
         if exist "%HZ_TIF%" (
@@ -1808,7 +1813,8 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_TIF_IPS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-            set "F10C_RES=[     SKIP     ] NET  >> HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
+            call :SAME_NOTE
+            set "F10C_RES=[     SKIP     ] NET  >> HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
         )
     ) else (
         if exist "%HZ_TIF_IPS%" (
@@ -1882,7 +1888,8 @@ if errorlevel 1 (
             del /f /q "%SH_DROP%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP%" DT_DROP
             if "!LG_WARN!"=="" (
-                set "F10D_RES=[     SKIP     ] NET  >> Spamhaus DROP - RPZ-IP gia' aggiornato: !DT_DROP!"
+                call :SAME_NOTE
+                set "F10D_RES=[     SKIP     ] NET  >> Spamhaus DROP - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP!!SAME_NOTE!"
             ) else (
                 set "F10D_RES=[     WARN     ] NET  >> Spamhaus DROP - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP!!LG_WARN!"
             )
@@ -1963,7 +1970,8 @@ if errorlevel 1 (
             del /f /q "%SH_DROP6%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP6%" DT_DROP6
             if "!LG_WARN6!"=="" (
-                set "F10E_RES=[     SKIP     ] NET  >> Spamhaus DROPv6 - RPZ-IP gia' aggiornato: !DT_DROP6!"
+                call :SAME_NOTE
+                set "F10E_RES=[     SKIP     ] NET  >> Spamhaus DROPv6 - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP6!!SAME_NOTE!"
             ) else (
                 set "F10E_RES=[     WARN     ] NET  >> Spamhaus DROPv6 - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP6!!LG_WARN6!"
             )
@@ -2033,7 +2041,8 @@ if errorlevel 1 (
         ) else (
             del /f /q "%HZ_HOSTER%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-            set "F10G_RES=[     SKIP     ] NET  >> HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
+            call :SAME_NOTE
+            set "F10G_RES=[     SKIP     ] NET  >> HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
         )
     ) else (
         if exist "%HZ_HOSTER%" (
@@ -2096,7 +2105,8 @@ if errorlevel 1 (
         ) else (
             del /f /q "%URLHAUS%.tmp" >nul 2>&1
             call :FILE_DATE "%URLHAUS%" DT_URLHAUS
-            set "F10I_RES=[     SKIP     ] NET  >> abuse.ch URLhaus - RPZ gia' aggiornato: !DT_URLHAUS!"
+            call :SAME_NOTE
+            set "F10I_RES=[     SKIP     ] NET  >> abuse.ch URLhaus - RPZ identico a quello locale, non sovrascritto: !DT_URLHAUS!!SAME_NOTE!"
         )
     ) else (
         if exist "%URLHAUS%" (
@@ -2159,7 +2169,8 @@ if errorlevel 1 (
         ) else (
             del /f /q "%THREATFOX%.tmp" >nul 2>&1
             call :FILE_DATE "%THREATFOX%" DT_THREATFOX
-            set "F10J_RES=[     SKIP     ] NET  >> abuse.ch ThreatFox - RPZ gia' aggiornato: !DT_THREATFOX!"
+            call :SAME_NOTE
+            set "F10J_RES=[     SKIP     ] NET  >> abuse.ch ThreatFox - RPZ identico a quello locale, non sovrascritto: !DT_THREATFOX!!SAME_NOTE!"
         )
     ) else (
         if exist "%THREATFOX%" (
@@ -2622,7 +2633,7 @@ if exist "%UB_DIR%\named.cache" (
     if !NC_AGE! LSS 24 (
         set "NC_NEEDS_DL=0"
         call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-        call :LOGSTEP "REFRESH" "named.cache aggiornato !NC_AGE!h fa: !DT_NC!"
+        call :LOGSTEP "REFRESH" "named.cache: download non necessario, file locale recente di !NC_AGE!h, soglia 24h: !DT_NC!"
     )
 )
 if !NC_NEEDS_DL! EQU 1 (
@@ -2649,7 +2660,8 @@ if !NC_NEEDS_DL! EQU 1 (
                 ) else (
                     del /f /q "%NC_TMP_R%" >nul 2>&1
                     call :FILE_DATE "%UB_DIR%\named.cache" DT_NC
-                    call :LOGSTEP "REFRESH" "named.cache gia' aggiornato, contenuto identico: !DT_NC!"
+                    call :SAME_NOTE
+                    call :LOGSTEP "REFRESH" "named.cache identico a quello locale, non sovrascritto: !DT_NC!!SAME_NOTE!"
                 )
             ) else (
                 del /f /q "%NC_TMP_R%" >nul 2>&1
@@ -2677,7 +2689,7 @@ if exist "%UB_DIR%\root.zone" (
     if !RZ_AGE! LSS 12 (
         set "RZ_NEEDS_DL=0"
         call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-        call :LOGSTEP "REFRESH" "root.zone aggiornato !RZ_AGE!h fa: !DT_RZ!"
+        call :LOGSTEP "REFRESH" "root.zone: download non necessario, file locale recente di !RZ_AGE!h, soglia 12h: !DT_RZ!"
     )
 )
 if !RZ_NEEDS_DL! EQU 1 (
@@ -2704,7 +2716,8 @@ if !RZ_NEEDS_DL! EQU 1 (
                 ) else (
                     del /f /q "%RZ_TMP_R%" >nul 2>&1
                     call :FILE_DATE "%UB_DIR%\root.zone" DT_RZ
-                    call :LOGSTEP "REFRESH" "root.zone gia' aggiornato, contenuto identico: !DT_RZ!"
+                    call :SAME_NOTE
+                    call :LOGSTEP "REFRESH" "root.zone identico a quello locale, non sovrascritto: !DT_RZ!!SAME_NOTE!"
                 )
             ) else (
                 del /f /q "%RZ_TMP_R%" >nul 2>&1
@@ -2817,7 +2830,8 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%URLHAUS%.tmp" >nul 2>&1
             call :FILE_DATE "%URLHAUS%" DT_URLHAUS
-            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch URLhaus - RPZ gia' aggiornato: !DT_URLHAUS!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch URLhaus - RPZ identico a quello locale, non sovrascritto: !DT_URLHAUS!!SAME_NOTE!"
         )
     ) else (
         call :FILE_DATE "%URLHAUS%" DT_URLHAUS
@@ -2861,7 +2875,8 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%THREATFOX%.tmp" >nul 2>&1
             call :FILE_DATE "%THREATFOX%" DT_THREATFOX
-            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch ThreatFox - RPZ gia' aggiornato: !DT_THREATFOX!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH-ABUSECH" "[     SKIP     ] abuse.ch ThreatFox - RPZ identico a quello locale, non sovrascritto: !DT_THREATFOX!!SAME_NOTE!"
         )
     ) else (
         call :FILE_DATE "%THREATFOX%" DT_THREATFOX
@@ -3015,7 +3030,8 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/pro.plus.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/pro.plus.txt" "%HZ_PRO_PLUS%.tmp" "!RES_JSDELIVR!" "%HZ_PRO_PLUS%"
 if not errorlevel 1 if not exist "%HZ_PRO_PLUS%.tmp" if exist "%HZ_PRO_PLUS%" (
     call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ gia' aggiornato: !DT_HZ!"
+    call :SAME_NOTE
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3040,7 +3056,8 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_PRO_PLUS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_PRO_PLUS%" DT_HZ
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ gia' aggiornato: !DT_HZ!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Pro Plus- RPZ identico a quello locale, non sovrascritto: !DT_HZ!!SAME_NOTE!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3083,7 +3100,8 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/tif-ips.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/tif-ips.txt" "%HZ_TIF_IPS%.tmp" "!RES_JSDELIVR!" "%HZ_TIF_IPS%"
 if not errorlevel 1 if not exist "%HZ_TIF_IPS%.tmp" if exist "%HZ_TIF_IPS%" (
     call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
+    call :SAME_NOTE
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3108,7 +3126,8 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_TIF_IPS%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF_IPS%" DT_TIFIPS
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP gia' aggiornato: !DT_TIFIPS!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF-IPS - RPZ-IP identico a quello locale, non sovrascritto: !DT_TIFIPS!!SAME_NOTE!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3151,7 +3170,8 @@ if not "!IP_JSDELIVR!"=="" set "RES_JSDELIVR=--resolve cdn.jsdelivr.net:443:!IP_
 call :CURL_RETRY_Z2 "https://raw.githubusercontent.com/hagezi/dns-blocklists/refs/heads/main/rpz/hoster.txt" "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/rpz/hoster.txt" "%HZ_HOSTER%.tmp" "!RES_JSDELIVR!" "%HZ_HOSTER%"
 if not errorlevel 1 if not exist "%HZ_HOSTER%.tmp" if exist "%HZ_HOSTER%" (
     call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
+    call :SAME_NOTE
+    call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
     set "ZN_ST1=SKIP"
     goto :RZ_FINISH
 )
@@ -3176,7 +3196,8 @@ if not errorlevel 1 (
         ) else (
             del /f /q "%HZ_HOSTER%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_HOSTER%" DT_HOSTER
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ gia' aggiornato: !DT_HOSTER!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi Badware Hoster - RPZ identico a quello locale, non sovrascritto: !DT_HOSTER!!SAME_NOTE!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -3256,7 +3277,8 @@ if not errorlevel 1 (
             del /f /q "%SH_DROP%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP%" DT_DROP
             if "!LG_WARN!"=="" (
-                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROP - RPZ-IP gia' aggiornato: !DT_DROP!"
+                call :SAME_NOTE
+                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROP - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP!!SAME_NOTE!"
                 set "ZN_ST1=SKIP"
             ) else (
                 call :LOGSTEP "REFRESH" "[     WARN     ] Spamhaus DROP - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP!!LG_WARN!"
@@ -3326,7 +3348,8 @@ if not errorlevel 1 (
             del /f /q "%SH_DROP6%.tmp" >nul 2>&1
             call :FILE_DATE "%SH_DROP6%" DT_DROP6
             if "!LG_WARN6!"=="" (
-                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROPv6 - RPZ-IP gia' aggiornato: !DT_DROP6!"
+                call :SAME_NOTE
+                call :LOGSTEP "REFRESH" "[     SKIP     ] Spamhaus DROPv6 - RPZ-IP identico a quello locale, non sovrascritto: !DT_DROP6!!SAME_NOTE!"
                 set "ZN_ST2=SKIP"
             ) else (
                 call :LOGSTEP "REFRESH" "[     WARN     ] Spamhaus DROPv6 - RPZ-IP gia' aggiornato ma da cache lastgood: !DT_DROP6!!LG_WARN6!"
@@ -3481,7 +3504,8 @@ if "!TIF_DL_ERROR!"=="1" (
         ) else (
             del /f /q "%HZ_TIF%.tmp" >nul 2>&1
             call :FILE_DATE "%HZ_TIF%" DT_TIF
-            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF (!TIF_PARTS! files) - RPZ gia' aggiornato: !DT_TIF!"
+            call :SAME_NOTE
+            call :LOGSTEP "REFRESH" "[     SKIP     ] HaGeZi TIF (!TIF_PARTS! files) - RPZ identico a quello locale, non sovrascritto: !DT_TIF!!SAME_NOTE!"
             set "ZN_ST1=SKIP"
         )
     ) else (
@@ -4355,6 +4379,13 @@ if not exist "%~1" exit /b 1
 if not exist "%~2" exit /b 1
 fc /b "%~1" "%~2" >nul 2>&1
 if errorlevel 1 exit /b 1
+exit /b 0
+
+:: [SAME_NOTE] Spiega PERCHE' un file identico non viene sovrascritto: 304 = il server ha detto
+:: invariato e non si e' scaricato nulla; altrimenti il file e' stato scaricato in .tmp, confrontato
+:: con fc /b, trovato identico e scartato. Va chiamata subito dopo il download (usa DL_HTTP).
+:SAME_NOTE
+if "!DL_HTTP!"=="304" (set "SAME_NOTE=  [download non eseguito: il server conferma file invariato]") else set "SAME_NOTE=  [scaricato e confrontato: contenuto identico, nessuna sovrascrittura]"
 exit /b 0
 
 :: [v1131.0] Rotazione dei backup a rinomina, SOLO quando il file sta per essere sostituito
