@@ -2231,6 +2231,13 @@ function Get-RpzFreshness {
         if ([System.IO.File]::Exists($file)) {
             try {
                 $mtime  = (Get-Item -LiteralPath $file).LastWriteTime
+                # Lista invariata ma verificata dal BAT: conta la data dell'ultima verifica riuscita
+                $cambiata = $mtime
+                $marca = "$file.verificato"
+                if ([System.IO.File]::Exists($marca)) {
+                    $vt = [System.IO.File]::GetLastWriteTime($marca)
+                    if ($vt -gt $mtime) { $mtime = $vt }
+                }
                 $totSec = [int64][math]::Round(((Get-Date) - $mtime).TotalSeconds, 0)
                 if ($totSec -lt 0) { $totSec = 0 }
                 $secRes    = [int]($totSec % 60)
@@ -2243,6 +2250,7 @@ function Get-RpzFreshness {
                 $anniRes   = [int][math]::Floor($totGiorni / 365)
                 $oreFa     = [math]::Round(($totSec / 3600.0), 1)
                 $stato.ultimo_agg = $mtime.ToString("dd.MM.yyyy") + " - " + $mtime.ToString("HH:mm:ss")
+                if (($mtime - $cambiata).TotalHours -ge 1) { $stato.ultimo_agg += " (invariata dal " + $cambiata.ToString("dd.MM.yyyy") + ")" }
                 $stato.ore_fa     = $oreFa
                 $unitaEta = @()
                 if ($anniRes -gt 0) { $unitaEta += "${anniRes}a" }
@@ -6341,7 +6349,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7958,7 +7966,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8849,7 +8857,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.3 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -12511,7 +12519,7 @@ var UBHL = (function () {
         if (others.length && !p.silent) {
           var refKb = median(others.map(function (o) { return o.kb; })), minAge = Math.min.apply(null, others.map(function (o) { return o.age; }));
           if (refKb > 0 && x.kb < refKb * LIST_SIZE_MIN / 100) { cls = 'bad'; tip = 'piu\' piccola degli altri PC (' + kbTxt(refKb) + '): possibile download troncato'; }
-          else if (n !== 'root-zone' && Number(x.age_h) - minAge >= LIST_AGE_GAP && Number(x.age_h) >= LIST_AGE_MIN) { cls = 'mid'; tip = 'ferma da piu\' tempo che sugli altri PC (' + ageTxt(minAge) + ')'; }
+          else if (n !== 'root-zone' && Number(x.age_h) - minAge >= LIST_AGE_GAP && Number(x.age_h) >= LIST_AGE_MIN) { cls = 'mid'; tip = 'non verificata da piu\' tempo che sugli altri PC (' + ageTxt(minAge) + ')'; }
         }
         s += '<td class="num ' + cls + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + ageTxt(Number(x.age_h)) + ' &middot; ' + kbTxt(Number(x.kb)) + '</td>';
       });
@@ -12871,7 +12879,7 @@ var UBHL = (function () {
           if (!oth.length) { continue; }
           var rKb = median(oth.map(function (o) { return o.kb; })), mAge = Math.min.apply(null, oth.map(function (o) { return o.age; }));
           if (rKb > 0 && LL[ln].kb < rKb * LIST_SIZE_MIN / 100) { notes.push({ s: 'mid', tag: 'LISTA', k: ln, t: p.pc + ': la lista ' + ln + ' pesa ' + kbTxt(LL[ln].kb) + ' contro ' + kbTxt(rKb) + ' degli altri PC: possibile download troncato.' }); }
-          else if (ln !== 'root-zone' && LL[ln].age_h - mAge >= LIST_AGE_GAP && LL[ln].age_h >= LIST_AGE_MIN) { notes.push({ s: 'mid', tag: 'LISTA', k: ln, t: p.pc + ': la lista ' + ln + ' non cambia da ' + ageTxt(LL[ln].age_h) + ', mentre sugli altri PC e\' stata aggiornata ' + ageTxt(mAge) + ' fa.' }); }
+          else if (ln !== 'root-zone' && LL[ln].age_h - mAge >= LIST_AGE_GAP && LL[ln].age_h >= LIST_AGE_MIN) { notes.push({ s: 'mid', tag: 'LISTA', k: ln, t: p.pc + ': la lista ' + ln + ' non viene verificata da ' + ageTxt(LL[ln].age_h) + ', mentre sugli altri PC e\' stata verificata ' + ageTxt(mAge) + ' fa.' }); }
         }
         var UA = p.ua || {}, uk = Object.keys(UA);
         uk.forEach(function (ip) {
