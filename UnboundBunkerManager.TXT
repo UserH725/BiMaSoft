@@ -61,7 +61,9 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1177.1"
+set "LOCAL_VER=1177.3"
+:: [v1177.3] FASE 14: se l handshake con TLS 1.2 e 1.3 fallisce, secondo tentativo su nuova connessione solo con TLS 1.2 (alcuni server, es. uncensoreddns.org, non gestiscono bene l offerta di TLS 1.3 da SChannel); il motivo breve del fallimento compare nella colonna certificato; nomi duplicati tolti dal WARN; colonna gestore allargata.
+:: [v1177.2] FASE 14 CON SONDA TLS: oltre alla porta 853, per ogni resolver raggiungibile esegue un handshake TLS (1.2/1.3) con SNI dal tag del forward-addr e mostra versione TLS, cifrario e validita del certificato con giorni residui (CATENA-KO, NOME-KO, SCADUTO). TLS o certificato non validi danno WARN. Aggiunta la nota PQ: legge da unbound.exe -V la versione di OpenSSL collegata; con OpenSSL inferiore alla 3.5 Unbound non offre lo scambio chiavi post-quantistico, quindi nessuna restrizione sui resolver (regola solo-PQ non attiva). Revoca certificato non controllata.
 :: [v1177.1] DOWNLOAD SENZA CONTROLLO REVOCA COME RIPIEGO + F9/F9B COME LE RPZ: 1) Motore download: se curl esce con rc=35 (schannel CRYPT_E_NO_REVOCATION_CHECK: Windows non raggiunge i server CRL/OCSP del certificato) il tentativo successivo usa --ssl-no-revoke, senza resume perche non e arrivato nessun byte; il tentativo normale resta con controllo di revoca. Tutte le verifiche sul file scaricato restano. Se riesce solo col ripiego, riga in rpz_download.log. 2) F9 (named.cache), F9B (root.zone) e refresh biorario usano CURL_RETRY_Z col file locale come riferimento: se il server risponde 304 l esito e SKIP verde nulla di piu recente e si aggiorna .verificato. 3) F9/F9B: se il download fallisce e il file attuale e valido NON viene piu sovrascritto col backup: esito SKIP verde, WARN solo se il file e vecchio (named.cache 168h, root.zone 72h); il backup si ripristina solo se il file manca o e troppo piccolo.
 :: [v1177.0] VERIFICA LISTE REGISTRATA: quando il server risponde 304 o il file scaricato e identico a quello installato, viene scritto accanto al file un marcatore .verificato. La Dashboard usa la sua data per la freschezza di liste RPZ, root.zone e named.cache, cosi una lista invariata ma appena controllata risulta aggiornata. Se il download fallisce il marcatore non si aggiorna.
 :: [v1173.0] SICUREZZA CRITTOGRAFICA: 1) installer Unbound FAIL-CLOSED: senza file .sha256 l installer viene eliminato e l aggiornamento annullato, niente piu proseguimento con solo avviso. 2) curl: DL_FLAGS ora impone --proto =https --proto-redir =https --tlsv1.2, niente downgrade a HTTP nei redirect e TLS minimo 1.2. 3) Fase 11 unbound-anchor: l esito non e piu sempre OK, se unbound-anchor.exe manca o root.key e assente o vuoto la fase segnala WARN e registra il fallimento, l exit code viene registrato nel log. 4) i 6 controlli versione cloud (version_bat e version_service) con Invoke-WebRequest impostano TLS 1.2/1.3 come tutte le altre chiamate PowerShell.
@@ -2333,9 +2335,13 @@ set "PS_ARGS=!PS_ARGS:~0,-1!"
 
 :: 2) Esecuzione del test TCP parallelo tramite chiamata PowerShell lineare
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$targets = @(%PS_ARGS%); $conns = foreach ($t in $targets) { $p = $t.Split('|'); $ip = $p[0]; $tag = $p[1]; try { $fam = [System.Net.IPAddress]::Parse($ip).AddressFamily; $tcp = New-Object System.Net.Sockets.TcpClient($fam); $ar = $tcp.BeginConnect($ip, 853, $null, $null); [PSCustomObject]@{IP=$ip;Tag=$tag;Tcp=$tcp;AR=$ar;Done=$false;Ok=$false} } catch { [PSCustomObject]@{IP=$ip;Tag=$tag;Tcp=$null;AR=$null;Done=$true;Ok=$false} } }; $sw = [System.Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt 2000 -and (($conns | Where-Object { -not $_.Done }).Count -gt 0)) { foreach ($c in $conns) { if ((-not $c.Done) -and $c.AR -and $c.AR.IsCompleted) { try { $c.Tcp.EndConnect($c.AR); $c.Ok = $c.Tcp.Connected } catch { $c.Ok = $false }; $c.Done = $true } }; Start-Sleep -Milliseconds 25 }; foreach ($c in $conns) { if ($c.Tcp) { try { $c.Tcp.Close() } catch {} } }; $listOK = New-Object System.Collections.Generic.List[string]; $listFAIL = New-Object System.Collections.Generic.List[string]; $listFAILNAMES = New-Object System.Collections.Generic.List[string]; $details = New-Object System.Collections.Generic.List[string]; foreach ($c in $conns) { $st = if ($c.Ok) { 'OK' } else { 'FAIL' }; if ($c.Ok) { $listOK.Add($c.IP) } else { $listFAIL.Add($c.IP); $listFAILNAMES.Add($c.Tag + ' - ' + $c.IP) }; $details.Add(($c.IP + '|' + $c.Tag + '|' + $st)) }; 'OK=' + $listOK.Count | Out-File '%DOT_TMP%' -Encoding ascii; 'FAIL=' + $listFAIL.Count | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'FAILLIST=' + ($listFAIL -join ',') | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'FAILNAMES=' + ($listFAILNAMES -join ', ') | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'DETAILS=' + ($details -join ';') | Out-File '%DOT_TMP%' -Append -Encoding ascii" >nul 2>&1
+  "$targets = @(%PS_ARGS%); $conns = foreach ($t in $targets) { $p = $t.Split('|'); $ip = $p[0]; $tag = $p[1]; try { $fam = [System.Net.IPAddress]::Parse($ip).AddressFamily; $tcp = New-Object System.Net.Sockets.TcpClient($fam); $ar = $tcp.BeginConnect($ip, 853, $null, $null); [PSCustomObject]@{IP=$ip;Tag=$tag;Tcp=$tcp;AR=$ar;Done=$false;Ok=$false} } catch { [PSCustomObject]@{IP=$ip;Tag=$tag;Tcp=$null;AR=$null;Done=$true;Ok=$false} } }; $sw = [System.Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt 2000 -and (($conns | Where-Object { -not $_.Done }).Count -gt 0)) { foreach ($c in $conns) { if ((-not $c.Done) -and $c.AR -and $c.AR.IsCompleted) { try { $c.Tcp.EndConnect($c.AR); $c.Ok = $c.Tcp.Connected } catch { $c.Ok = $false }; $c.Done = $true } }; Start-Sleep -Milliseconds 25 }; $tlsFail = 0; $tlsNames = New-Object System.Collections.Generic.List[string]; function Probe($c, $tcp, $sni, $named, $pv) { $global:cerr = 'None'; $ns = $tcp.GetStream(); $ns.ReadTimeout = 3000; $ns.WriteTimeout = 3000; $cb = [System.Net.Security.RemoteCertificateValidationCallback]{ param($snd, $ce, $ch, $er) $global:cerr = [string]$er; $true }; $ssl = New-Object System.Net.Security.SslStream($ns, $false, $cb); $ssl.AuthenticateAsClient($sni, $null, [System.Security.Authentication.SslProtocols]$pv, $false); $pn = [string]$ssl.SslProtocol; $c.Tls = if ($pn -eq 'Tls13' -or $pn -eq '12288') { 'TLS1.3' } elseif ($pn -eq 'Tls12') { 'TLS1.2' } else { $pn }; $c.Ciph = [string]$ssl.CipherAlgorithm; $x = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate); $dl = [int][math]::Floor(($x.NotAfter - (Get-Date)).TotalDays); $cs = if ($global:cerr -eq 'None') { 'OK' } elseif ($global:cerr -like '*ChainErrors*') { 'CATENA-KO' } elseif ($global:cerr -like '*NameMismatch*') { if ($named) { 'NOME-KO' } else { 'NOME-ND' } } else { 'KO' }; if ($dl -lt 0) { $cs = 'SCADUTO' }; $c.CS = $cs; $c.Cert = $cs + ' ' + $dl + 'gg'; $ssl.Dispose() }; foreach ($c in $conns) { Add-Member -InputObject $c -NotePropertyName Tls -NotePropertyValue '-' -Force; Add-Member -InputObject $c -NotePropertyName Ciph -NotePropertyValue '-' -Force; Add-Member -InputObject $c -NotePropertyName Cert -NotePropertyValue '-' -Force; Add-Member -InputObject $c -NotePropertyName CS -NotePropertyValue '-' -Force; if ($c.Ok) { $sni = $c.IP; $named = $false; if ($c.Tag -match '^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { $sni = $c.Tag; $named = $true }; $okp = $false; $why = ''; try { Probe $c $c.Tcp $sni $named (3072 -bor 12288); $okp = $true } catch { $why = [string]$_.Exception.Message + ' ' + [string]$_.Exception.InnerException.Message }; if (-not $okp) { $t2 = $null; try { $t2 = New-Object System.Net.Sockets.TcpClient([System.Net.IPAddress]::Parse($c.IP).AddressFamily); $a2 = $t2.BeginConnect($c.IP, 853, $null, $null); if ($a2.AsyncWaitHandle.WaitOne(2500) -and $t2.Connected) { Probe $c $t2 $sni $named 3072; $okp = $true } } catch { $why = [string]$_.Exception.Message + ' ' + [string]$_.Exception.InnerException.Message }; if ($t2) { try { $t2.Close() } catch {} } }; if ($okp) { if ($c.CS -notin @('OK','NOME-ND')) { $tlsFail++; $nm = $c.Tag + ' - ' + $c.CS; if (-not $tlsNames.Contains($nm)) { $tlsNames.Add($nm) } } } else { $c.Tls = 'FALLITO'; $r = ($why -replace '[^A-Za-z0-9 ]', '').Trim(); if ($r.Length -gt 18) { $r = $r.Substring(0, 18) }; if (-not $r) { $r = 'handshake' }; $c.Cert = $r; $tlsFail++; $nm = $c.Tag + ' - TLS'; if (-not $tlsNames.Contains($nm)) { $tlsNames.Add($nm) } } } }; foreach ($c in $conns) { if ($c.Tcp) { try { $c.Tcp.Close() } catch {} } }; $listOK = New-Object System.Collections.Generic.List[string]; $listFAIL = New-Object System.Collections.Generic.List[string]; $listFAILNAMES = New-Object System.Collections.Generic.List[string]; $details = New-Object System.Collections.Generic.List[string]; foreach ($c in $conns) { $st = if ($c.Ok) { 'OK' } else { 'FAIL' }; if ($c.Ok) { $listOK.Add($c.IP) } else { $listFAIL.Add($c.IP); $listFAILNAMES.Add($c.Tag + ' - ' + $c.IP) }; $details.Add(($c.IP + '|' + $c.Tag + '|' + $st + '|' + $c.Tls + '|' + $c.Ciph + '|' + $c.Cert)) }; 'OK=' + $listOK.Count | Out-File '%DOT_TMP%' -Encoding ascii; 'FAIL=' + $listFAIL.Count | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'FAILLIST=' + ($listFAIL -join ',') | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'FAILNAMES=' + ($listFAILNAMES -join ', ') | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'DETAILS=' + ($details -join ';') | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'TLSFAIL=' + $tlsFail | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'TLSFAILNAMES=' + ($tlsNames -join ', ') | Out-File '%DOT_TMP%' -Append -Encoding ascii; $o = ''; $pq = 0; try { $v = (& 'C:\Program Files\Unbound\unbound.exe' -V 2>&1 | Out-String); if ($v -match 'OpenSSL (\d+)\.(\d+)\.(\d+)') { $o = $matches[1] + '.' + $matches[2] + '.' + $matches[3]; if (([int]$matches[1] -gt 3) -or (([int]$matches[1] -eq 3) -and ([int]$matches[2] -ge 5))) { $pq = 1 } } } catch {}; 'OSSL=' + $o | Out-File '%DOT_TMP%' -Append -Encoding ascii; 'PQUB=' + $pq | Out-File '%DOT_TMP%' -Append -Encoding ascii" >nul 2>&1
 
 set "DOT_DETAILS="
+set "DOT_TLSFAIL=0"
+set "DOT_TLSFAIL_NAMES="
+set "DOT_OSSL="
+set "DOT_PQUB=0"
 if exist "%DOT_TMP%" (
     for /f "usebackq tokens=1,2 delims==" %%A in ("%DOT_TMP%") do (
         if "%%A"=="OK"       set "DOT_OK=%%B"
@@ -2343,6 +2349,10 @@ if exist "%DOT_TMP%" (
         if "%%A"=="FAILLIST" set "DOT_FAIL_LIST=%%B"
         if "%%A"=="FAILNAMES" set "DOT_FAIL_NAMES=%%B"
         if "%%A"=="DETAILS"  set "DOT_DETAILS=%%B"
+        if "%%A"=="TLSFAIL"  set "DOT_TLSFAIL=%%B"
+        if "%%A"=="TLSFAILNAMES" set "DOT_TLSFAIL_NAMES=%%B"
+        if "%%A"=="OSSL"     set "DOT_OSSL=%%B"
+        if "%%A"=="PQUB"     set "DOT_PQUB=%%B"
     )
     del /f /q "%DOT_TMP%" >nul 2>&1
 )
@@ -2353,9 +2363,16 @@ if "%DOT_OK%"=="" set "DOT_OK=0"
 if "%DOT_FAIL%"=="" set "DOT_FAIL=0"
 
 :: 3) Scrittura immediata dell'esito della fase
-if %DOT_FAIL% EQU 0 (
-    set "F14_RES=[      OK      ] DoT  >> Verifica eseguita con successo su tutti i resolver attivi."
-    call :LOGSTEP "DoT" "OK: Porta 853 aperta su tutti i resolver dinamici"
+set "DOT_TLSFAIL=%DOT_TLSFAIL: =%"
+if "%DOT_TLSFAIL%"=="" set "DOT_TLSFAIL=0"
+set "DOT_TLSWARN=0"
+if %DOT_FAIL% EQU 0 if %DOT_TLSFAIL% GTR 0 set "DOT_TLSWARN=1"
+if "%DOT_TLSWARN%"=="1" (
+    set "F14_RES=[     WARN     ] DoT  >> Porta 853 aperta ma TLS/certificato da controllare su !DOT_TLSFAIL! resolver (!DOT_TLSFAIL_NAMES!)."
+    call :LOGSTEP "DoT" "WARN: TLS o certificato non valido su: !DOT_TLSFAIL_NAMES!"
+) else if %DOT_FAIL% EQU 0 (
+    set "F14_RES=[      OK      ] DoT  >> Verifica eseguita con successo su tutti i resolver attivi, TLS e certificati verificati."
+    call :LOGSTEP "DoT" "OK: Porta 853 aperta, TLS e certificato validi su tutti i resolver dinamici"
 ) else if %DOT_OK% EQU 0 (
     set "CONSOLE_COLOR=0C"
     set "F14_RES=[    ERRORE    ] DoT  >> ALLARME: Nessun resolver risponde sulla porta 853!"
@@ -2370,32 +2387,49 @@ call :UPDATE_UI 100
 
 :: 4) Disegna la tabella dei dettagli a schermo
 echo.
-echo   --------------------------------------------------------------------------------------------------
-echo    RESOLVER IP ADDRESS               GESTORE / TAG                             PORT     STATUS      
-echo   --------------------------------------------------------------------------------------------------
+echo   -------------------------------------------------------------------------------------------------------------
+echo    RESOLVER IP            GESTORE / TAG                  TLS       CIFRARIO    CERTIFICATO         STATO
+echo   -------------------------------------------------------------------------------------------------------------
 if defined DOT_DETAILS (
     for %%X in ("%DOT_DETAILS:;=" "%") do (
         set "RAW_ITEM=%%~X"
-        for /f "tokens=1,2,3 delims=|" %%A in ("!RAW_ITEM!") do (
+        for /f "tokens=1-6 delims=|" %%A in ("!RAW_ITEM!") do (
             set "IP_CLEAN=%%A"
             set "TAG_CLEAN=%%B"
             set "STATUS_CLEAN=%%C"
+            set "TLS_CLEAN=%%D"
+            set "CIPH_CLEAN=%%E"
+            set "CERT_CLEAN=%%F"
+            if not defined TLS_CLEAN set "TLS_CLEAN=-"
+            if not defined CIPH_CLEAN set "CIPH_CLEAN=-"
+            if not defined CERT_CLEAN set "CERT_CLEAN=-"
             
             set "PAD_IP=!IP_CLEAN!                                 "
-            set "PAD_IP=!PAD_IP:~0,33!"
-            
+            set "PAD_IP=!PAD_IP:~0,22!"
             set "PAD_TAG=!TAG_CLEAN!                                         "
-            set "PAD_TAG=!PAD_TAG:~0,41!"
+            set "PAD_TAG=!PAD_TAG:~0,30!"
+            set "PAD_TLS=!TLS_CLEAN!                    "
+            set "PAD_TLS=!PAD_TLS:~0,9!"
+            set "PAD_CIPH=!CIPH_CLEAN!                    "
+            set "PAD_CIPH=!PAD_CIPH:~0,11!"
+            set "PAD_CERT=!CERT_CLEAN!                    "
+            set "PAD_CERT=!PAD_CERT:~0,19!"
             
             if "!STATUS_CLEAN!"=="OK" (
-                echo    !PAD_IP! !PAD_TAG! 853      %ESC%[32m[   OK   ]%ESC%[0m
+                if "!TLS_CLEAN!"=="FALLITO" (
+                    echo    !PAD_IP! !PAD_TAG! !PAD_TLS! !PAD_CIPH! !PAD_CERT! %ESC%[93m[ TLS KO ]%ESC%[0m
+                ) else (
+                    echo    !PAD_IP! !PAD_TAG! !PAD_TLS! !PAD_CIPH! !PAD_CERT! %ESC%[32m[   OK   ]%ESC%[0m
+                )
             ) else (
-                echo    !PAD_IP! !PAD_TAG! 853      %ESC%[91m[ FALLITO ]%ESC%[0m
+                echo    !PAD_IP! !PAD_TAG! !PAD_TLS! !PAD_CIPH! !PAD_CERT! %ESC%[91m[ FALLITO ]%ESC%[0m
             )
         )
     )
 )
-echo   --------------------------------------------------------------------------------------------------
+echo   -------------------------------------------------------------------------------------------------------------
+if "!DOT_PQUB!"=="1" echo    PQ: Unbound usa OpenSSL !DOT_OSSL!, scambio chiavi post-quantistico possibile. Sonda PQ lato server non ancora attiva.
+if not "!DOT_PQUB!"=="1" echo    PQ: non offerto da Unbound locale, OpenSSL !DOT_OSSL! e serve 3.5 o superiore. Nessuna restrizione: si usano tutti i resolver.
 echo.
 
 :SKIP_F14
