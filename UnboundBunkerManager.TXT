@@ -10,7 +10,6 @@
 ::    :CONFIG_ERROR ripristina all'istante l'ultimo backup funzionante (.BKP)  
 :: ===================================================================================
 
-
 setlocal enabledelayedexpansion
 chcp 65001 >nul
 
