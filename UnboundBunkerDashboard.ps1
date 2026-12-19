@@ -12121,6 +12121,8 @@ function Start-BackgroundCollector {
 # il listener non si blocca mai e risponde subito con la cache oppure con {"pending":true}.
 $script:FleetUrl = 'https://script.google.com/macros/s/AKfycbw7GtIp0JetbfHXgBJklPKxrH5hwgnowr5B5j5bzPSJGVM6sRcjz-J3bss7JdEVoY2T/exec'
 $script:FleetState = @{ Json = $null; Ts = [datetime]::MinValue; Ps = $null; Handle = $null; Started = [datetime]::MinValue; LastTry = [datetime]::MinValue; Err = '' }
+# Nomi dei server contattati ricavati in automatico (certificato TLS sulla porta 853, altrimenti DNS inverso): cache in memoria
+$script:FleetNameState = @{ Cache = @{}; Ps = $null; Handle = $null; Started = [datetime]::MinValue; LastTry = [datetime]::MinValue }
 
 $HtmlFleet = @'
 <!DOCTYPE html>
@@ -12566,6 +12568,45 @@ $HtmlFleet = @'
   @media (prefers-reduced-motion: reduce) { .upd.flash, .upd.flash b { animation: none; } .upd.flash { border-color: #2dff7a; } }
   .button-row #btnReload { margin-left: auto; }
   .hd > .ackbtn { margin-left: auto; }
+
+  /* === LEGGIBILITA' SALUTE DNS + UPSTREAM DNS (solo aspetto, nessun dato toccato) === */
+  .hlt td, .ups td { padding: 11px 14px; vertical-align: middle; }
+  .hlt td.num, .ups td.num { line-height: 1.2; }
+  .hlt th.g { text-align: center; color: var(--text); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+              padding: 7px 12px; border-bottom: 1px solid var(--border-strong); }
+  .hlt thead tr.h2 th { border-bottom: 2px solid var(--border-strong); }
+  .hlt thead tr.h2 th:first-child { position: static; }
+  .hlt .gs, .ups .gs { border-left: 1px solid var(--border-strong); }
+  .hlt td .big, .ups td .big { display: block; font-size: 15px; font-weight: 600; color: var(--text); }
+  .hlt td .sm, .ups td .sm { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--dim); }
+  .hlt td.zero .big { color: var(--dim); font-weight: 400; }
+  .hlt td.mid, .ups td.mid { background: rgba(255,179,0,.09); }
+  .hlt td.mid .big, .ups td.mid .big, .ups td.mid .sm.to { color: var(--amber); }
+  .ups td .sm.to { color: var(--amber); font-weight: 600; }
+  .ups td.best .big { color: var(--green); }
+  .hlt tbody tr.tot td { background: rgba(79,179,255,.10); border-bottom: 2px solid var(--border-strong); }
+  .hlt tbody tr.tot td:first-child { color: var(--accent); font-weight: 700; }
+  .lbar { display: block; height: 4px; min-width: 76px; margin-top: 6px; border-radius: 2px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .lbar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+  td.mid .lbar i { background: var(--amber); }
+  td.best .lbar i { background: var(--green); }
+  .ups td.num { min-width: 128px; }
+  .ups td.mono { font-family: var(--font-mono); font-size: 13.5px; font-weight: 600; }
+  .ups td.avg { background: rgba(79,179,255,.07); }
+
+  /* --- Upstream: colonna Stato (attivo e risponde) + nome del resolver sotto l'IP --- */
+  .ups th.st, .ups td.st { width: 56px; min-width: 56px; max-width: 56px; text-align: center; padding-left: 8px; padding-right: 8px; }
+  .ups th:nth-child(2), .ups td:nth-child(2) { position: sticky; left: 56px; z-index: 1; min-width: 170px; box-shadow: 1px 0 0 var(--border-strong); }
+  .ups th:nth-child(2) { background: var(--panel-2); }
+  .ups td:nth-child(2) { background: var(--panel); }
+  .ups tbody tr:nth-child(even) td:nth-child(2) { background: #0f151d; }
+  .ups td.mono .big { font-size: 13.5px; }
+  .ups td .rn { margin-top: 3px; font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; color: var(--accent); }
+  .ups td .rn.nn { font-weight: 400; font-style: italic; color: var(--dim); }
+  .stv { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; font-size: 15px; font-weight: 800; line-height: 1; }
+  .stv.ok { color: var(--green); background: rgba(61,220,132,.14); border: 1px solid rgba(61,220,132,.55); }
+  .stv.ko { color: var(--red); background: rgba(255,92,92,.14); border: 1px solid rgba(255,92,92,.6); }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -12669,6 +12710,20 @@ var UBHL = (function () {
   var LIST_SIZE_MIN = 90;      // % della dimensione degli altri PC sotto cui una lista e' sospetta (troncata)
   var UP_SLOW_FACTOR = 3, UP_SLOW_MIN = 150;  // upstream molto piu' lento degli altri dello stesso PC (ms)
   var UP_TO_ALERT = 20;        // timeout verso un upstream in 30 giorni oltre i quali segnalare
+  var UP_DOWN_MS = 2000;       // latenza media (ms) oltre la quale un upstream non e' considerato raggiungibile da quel PC
+  var UP_KIND = {};            // IP -> { n: nome, k: 'root' | 'gtld' } dei server radice e dei gTLD .com/.net (Unbound li contatta in ricorsione)
+  (function () {
+    [['a', 'Verisign', '198.41.0.4', '2001:503:ba3e::2:30'], ['b', 'USC-ISI', '170.247.170.2', '2801:1b8:10::b', '199.9.14.201'], ['c', 'Cogent', '192.33.4.12', '2001:500:2::c'],
+     ['d', 'Univ. Maryland', '199.7.91.13', '2001:500:2d::d'], ['e', 'NASA', '192.203.230.10', '2001:500:a8::e'], ['f', 'ISC', '192.5.5.241', '2001:500:2f::f'],
+     ['g', 'US DoD NIC', '192.112.36.4', '2001:500:12::d0d'], ['h', 'US Army Research Lab', '198.97.190.53', '2001:500:1::53'], ['i', 'Netnod', '192.36.148.17', '2001:7fe::53'],
+     ['j', 'Verisign', '192.58.128.30', '2001:503:c27::2:30'], ['k', 'RIPE NCC', '193.0.14.129', '2001:7fd::1'], ['l', 'ICANN', '199.7.83.42', '2001:500:9f::42'],
+     ['m', 'WIDE', '202.12.27.33', '2001:dc3::35']].forEach(function (r) { for (var i = 2; i < r.length; i++) { UP_KIND[r[i]] = { n: r[0] + '.root-servers.net (' + r[1] + ')', k: 'root' }; } });
+    ['192.5.6.30', '192.33.14.30', '192.26.92.30', '192.31.80.30', '192.12.94.30', '192.35.51.30', '192.42.93.30', '192.54.112.30', '192.43.172.30', '192.48.79.30', '192.52.178.30', '192.41.162.30', '192.55.83.30']
+      .forEach(function (ip, i) { UP_KIND[ip] = { n: String.fromCharCode(97 + i) + '.gtld-servers.net (.com / .net)', k: 'gtld' }; });
+  })();
+  var UPF = {};                // chiave IP@porta -> nome scoperto dal server (certificato TLS o DNS inverso); "" = provato senza esito
+  var UPN = null;              // IP -> nome del resolver, letto da service.conf di questo PC (null = non disponibile)
+  var UP_KNOWN = { '194.242.2.2': 'Mullvad', '194.242.2.3': 'Mullvad', '194.242.2.4': 'Mullvad', '194.242.2.5': 'Mullvad', '194.242.2.6': 'Mullvad', '194.242.2.9': 'Mullvad', '9.9.9.9': 'Quad9', '9.9.9.10': 'Quad9', '9.9.9.11': 'Quad9', '149.112.112.9': 'Quad9', '149.112.112.10': 'Quad9', '149.112.112.11': 'Quad9', '149.112.112.112': 'Quad9', '1.1.1.1': 'Cloudflare', '1.0.0.1': 'Cloudflare', '1.1.1.2': 'Cloudflare', '1.0.0.2': 'Cloudflare', '1.1.1.3': 'Cloudflare', '1.0.0.3': 'Cloudflare', '172.64.36.1': 'Cloudflare Gateway', '172.64.36.2': 'Cloudflare Gateway', '8.8.8.8': 'Google', '8.8.4.4': 'Google', '76.76.2.11': 'Control D', '76.76.10.11': 'Control D', '208.67.222.222': 'OpenDNS', '208.67.220.220': 'OpenDNS', '185.222.222.222': 'DNS.SB', '185.184.222.222': 'DNS.SB', '94.140.14.14': 'AdGuard DNS', '94.140.15.15': 'AdGuard DNS', '94.140.14.140': 'AdGuard DNS', '94.140.14.141': 'AdGuard DNS', '193.110.81.0': 'dns0.eu', '185.253.5.0': 'dns0.eu', '185.228.168.9': 'CleanBrowsing', '185.228.169.9': 'CleanBrowsing' };
   var EV_ERR_BAD = 5;          // aggiornamenti zone con errore in 30 giorni oltre i quali la segnalazione diventa rossa
   var FB_ALERT = 3;            // invii con DNS di emergenza oltre i quali segnalare
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
@@ -12813,18 +12868,33 @@ var UBHL = (function () {
   function healthTable(d) {
     var a = hAll(d);
     if (!a.n) { return NO_H; }
-    function row(name, h, q, tot) {
-      var lat = h.recN > 0 ? grp((h.recS / h.recN).toFixed(0)) + ' ms' : 'n/d';
-      var part = (!tot && q > h.hq) ? ' title="analizzate ' + fmt(h.hq) + ' query su ' + fmt(q) + ': i report precedenti all\'aggiornamento non contengono questi dati"' : '';
-      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td><td class="num"' + part + '>' + fmt(h.hq) + '</td>' +
-        '<td class="num">' + fmt(h.sf) + ' (' + pct1(pct(h.sf, h.hq)) + ')</td><td class="num">' + pct1(pct(h.nx, h.hq)) + '</td>' +
-        '<td class="num">' + pct1(pct(h.sec, h.hq)) + '</td><td class="num ' + (h.bog > 0 ? 'mid' : '') + '">' + fmt(h.bog) + '</td>' +
-        '<td class="num">' + lat + '</td><td class="num ' + (h.dto > 0 ? 'mid' : '') + '">' + fmt(h.dto) + '</td><td class="num ' + (h.rle > 0 ? 'mid' : '') + '">' + fmt(h.rle) + '</td>' +
-        '<td class="num ' + (h.rst > 0 ? 'mid' : '') + '"' + (h.rstLast ? ' title="ultimo: ' + esc(rstTxt(h.rstLast)) + '"' : '') + '>' + fmt(h.rst) + '</td>' +
-        (tot ? '<td class="num dim">-</td><td class="num dim">-</td>' : '<td class="num">' + upTxt(h.up) + '</td><td class="num">' + fx(((h.memrr || 0) + (h.memmsg || 0)) / 1048576, 1) + ' MB</td>') + '</tr>';
+    var latMax = 0;
+    (d.pcs || []).forEach(function (p) { if (p.h && p.h.recN > 0) { latMax = Math.max(latMax, p.h.recS / p.h.recN); } });
+    if (a.recN > 0) { latMax = Math.max(latMax, a.recS / a.recN); }
+    function cnt(v, gs, tip) {   // contatore che dovrebbe restare a zero: 0 = tenue, oltre 0 = evidenziato
+      var n = Number(v || 0);
+      return '<td class="num ' + (n > 0 ? 'mid' : 'zero') + (gs ? ' gs' : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '><span class="big">' + fmt(n) + '</span></td>';
     }
-    var s = '<div class="tw"><table><thead><tr><th>PC</th><th class="num">Query analizzate</th><th class="num">SERVFAIL</th><th class="num">NXDOMAIN</th><th class="num">DNSSEC sicure</th><th class="num">Bogus</th><th class="num">Latenza media</th>' +
-            '<th class="num">Scartate (timeout)</th><th class="num">Coda piena</th><th class="num">Riavvii anomali</th><th class="num">Uptime Unbound</th><th class="num">Cache</th></tr></thead><tbody>';
+    function row(name, h, q, tot) {
+      var part = (!tot && q > h.hq) ? 'analizzate ' + fmt(h.hq) + ' query su ' + fmt(q) + ': i report precedenti all\'aggiornamento non contengono questi dati' : '';
+      var sfP = pct(h.sf, h.hq), sfBad = (h.hq >= MIN_Q && sfP >= SF_ALERT);
+      var lat = h.recN > 0 ? h.recS / h.recN : null, slow = false, latTd;
+      if (!tot && lat !== null) { var oN = a.recN - h.recN; if (oN > 0) { var oth = (a.recS - h.recS) / oN; slow = (lat >= oth * LAT_FACTOR && lat - oth >= LAT_MIN_DIFF); } }
+      if (lat === null) { latTd = '<td class="num dim gs">n/d</td>'; }
+      else { latTd = '<td class="num' + (slow ? ' mid' : '') + ' gs"' + (slow ? ' title="molto piu\' lento degli altri PC"' : '') + '><span class="big">' + grp(Math.round(lat)) + ' ms</span><span class="lbar"><i style="width:' + Math.max(3, lat / Math.max(latMax, 1) * 100).toFixed(0) + '%"></i></span></td>'; }
+      var rstTip = h.rstLast ? 'ultimo: ' + rstTxt(h.rstLast) : '';
+      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td>' +
+        '<td class="num gs"' + (part ? ' title="' + esc(part) + '"' : '') + '><span class="big">' + fmt(h.hq) + '</span></td>' +
+        '<td class="num' + (sfBad ? ' mid' : '') + ' gs"><span class="big">' + fmt(h.sf) + '</span><span class="sm">' + pct1(sfP) + '</span></td>' +
+        '<td class="num"><span class="big">' + pct1(pct(h.nx, h.hq)) + '</span></td>' +
+        '<td class="num"><span class="big">' + pct1(pct(h.sec, h.hq)) + '</span></td>' +
+        cnt(h.bog, false) + latTd + cnt(h.dto, false) + cnt(h.rle, false) + cnt(h.rst, true, rstTip) +
+        (tot ? '<td class="num dim">-</td><td class="num dim">-</td>' : '<td class="num"><span class="big">' + upTxt(h.up) + '</span></td><td class="num"><span class="big">' + fx(((h.memrr || 0) + (h.memmsg || 0)) / 1048576, 1) + ' MB</span></td>') + '</tr>';
+    }
+    var s = '<div class="tw"><table class="hlt"><thead>' +
+            '<tr class="grp"><th rowspan="2">PC</th><th class="g gs">Volume</th><th class="g gs" colspan="4">Qualit&agrave; delle risposte</th><th class="g gs" colspan="3">Velocit&agrave; e perdite</th><th class="g gs" colspan="3">Stabilit&agrave; di Unbound</th></tr>' +
+            '<tr class="h2"><th class="num gs">Query analizzate</th><th class="num gs">SERVFAIL</th><th class="num">NXDOMAIN</th><th class="num">DNSSEC sicure</th><th class="num">Bogus</th>' +
+            '<th class="num gs">Latenza media</th><th class="num">Scartate (timeout)</th><th class="num">Coda piena</th><th class="num gs">Riavvii anomali</th><th class="num">Uptime Unbound</th><th class="num">Cache</th></tr></thead><tbody>';
     s += row('Tutta la flotta', a, 0, true);
     (d.pcs || []).forEach(function (p) {
       if (!p.h) { s += '<tr><td>' + esc(p.pc) + '</td><td colspan="11" class="dim">nessun dato: BAT non ancora aggiornato su questo PC</td></tr>'; return; }
@@ -12920,14 +12990,48 @@ var UBHL = (function () {
   }
 
   function upsTable(d) {
-    // Righe = upstream (resolver), colonne = PC: i PC sono pochi, i resolver di piu'.
+    // Righe = upstream (resolver) dal piu' veloce al piu' lento, colonne = Stato + PC + media di flotta.
     var pcsL = d.pcs || [], ips = {}, any = false;
     pcsL.forEach(function (p) { for (var ip in (p.ua || {})) { ips[ip] = 1; any = true; } });
     if (!any) { return '<div class="dim">Nessun dato sugli upstream: serve il BAT aggiornato (UB_FLEET_ENV=1) e il proxy flotta versione 4. Se i PC sono aggiornati, controlla che l\'output di "unbound-control dump_infra" abbia il formato atteso.</div>'; }
-    var names = Object.keys(ips).sort();
-    var s = '<div class="tw"><table><thead><tr><th>Upstream</th>' + pcsL.map(function (p) { return '<th class="num">' + esc(p.pc) + '</th>'; }).join('') + '</tr></thead><tbody>';
+    var names = Object.keys(ips), avg = {}, maxR = 1, best = {};
     names.forEach(function (n) {
-      s += '<tr><td title="' + esc(n) + '">' + esc(n) + '</td>';
+      var t = 0, c = 0;
+      pcsL.forEach(function (p) { var x = (p.ua || {})[n]; if (x) { t += Number(x.r); c++; } });
+      avg[n] = c ? t / c : 0; if (avg[n] > maxR) { maxR = avg[n]; }
+    });
+    pcsL.forEach(function (p) {
+      var U = p.ua, bn = null, k, cntU = 0; if (!U) { return; }
+      for (k in U) { cntU++; if (Number(U[k].r) > maxR) { maxR = Number(U[k].r); } if (bn === null || Number(U[k].r) < Number(U[bn].r)) { bn = k; } }
+      best[p.pc] = (cntU > 1) ? bn : null;
+    });
+    names.sort(function (x, y) { return (avg[x] - avg[y]) || (x < y ? -1 : (x > y ? 1 : 0)); });
+    function bar(v) { return '<span class="lbar"><i style="width:' + Math.max(3, v / maxR * 100).toFixed(0) + '%"></i></span>'; }
+    // PC su cui valutare "risponde": quelli che riportano; se tutti sono silenziosi si usano comunque i loro ultimi dati
+    var withUa = pcsL.filter(function (p) { return p.ua; }), live = withUa.filter(function (p) { return !p.silent; }), pool = live.length ? live : withUa;
+    function infoOf(key) {   // nome e tipo: resolver di service.conf, server radice, gTLD, oppure server sconosciuto. La chiave del dato e' "IP@porta"
+      var ip = String(key).replace(/@\d+$/, ''), dot = /@853$/.test(String(key)), k = UP_KIND[ip], conf = !!(UPN && Object.prototype.hasOwnProperty.call(UPN, ip));
+      if (conf) { return { n: UPN[ip] || UP_KNOWN[ip] || '', t: 'resolver configurato in service.conf' }; }
+      if (k) { return { n: k.n, t: k.k === 'root' ? 'server radice DNS contattato da Unbound in ricorsione' : 'server gTLD contattato da Unbound in ricorsione' }; }
+      if (UP_KNOWN[ip]) { return { n: UP_KNOWN[ip], t: 'resolver pubblico noto' }; }
+      var tried = Object.prototype.hasOwnProperty.call(UPF, key);
+      if (UPF[key]) { return { n: UPF[key], t: (dot ? 'nome letto dal certificato TLS del server' : 'nome ricavato con il DNS inverso') }; }
+      var lab = tried ? 'nome non rilevato' : 'ricerca del nome in corso...';
+      if (dot) { return { n: '', t: 'resolver DoT (porta 853)', l: 'resolver DoT, ' + lab }; }
+      return { n: '', t: UPN ? 'server DNS autorevole contattato da Unbound in ricorsione' : '', l: (UPN ? 'server autorevole, ' : '') + lab };
+    }
+    function stateOf(n, inf) {
+      var tot = 0, okN = 0;
+      pool.forEach(function (p) { var x = p.ua[n]; if (x) { tot++; var r = Number(x.r); if (r > 0 && r < UP_DOWN_MS) { okN++; } } });
+      var ok = okN > 0;
+      return { ok: ok, tip: (ok ? 'Risponde: risposte ricevute su ' + okN + ' PC su ' + tot : 'NON risponde: nessun PC riceve risposte (latenza assente o oltre ' + grp(UP_DOWN_MS) + ' ms)') + (inf.t ? ' - ' + inf.t : '') };
+    }
+    var s = '<div class="tw"><table class="ups"><thead><tr><th class="st" title="Verde = il server risponde; rosso = nessun PC riceve risposte">Stato</th><th>Upstream</th>' + pcsL.map(function (p) { return '<th class="num">' + esc(p.pc) + '</th>'; }).join('') + '<th class="num gs">Media flotta</th></tr></thead><tbody>';
+    names.forEach(function (n) {
+      var inf = infoOf(n), st = stateOf(n, inf), nm = inf.n;
+      s += '<tr><td class="st" title="' + esc(st.tip) + '"><span class="stv ' + (st.ok ? 'ok' : 'ko') + '">' + (st.ok ? '&#10003;' : '&#10007;') + '</span><span class="vh">' + esc(n) + '</span></td>' +
+           '<td class="mono" title="' + esc(n + (nm ? ' - ' + nm : '') + (inf.t ? ' (' + inf.t + ')' : '')) + '"><span class="big">' + esc(n) + '</span>' +
+           (nm ? '<span class="sm rn">' + esc(nm) + '</span>' : '<span class="sm rn nn">' + inf.l + '</span>') + '</td>';
       pcsL.forEach(function (p) {
         var U = p.ua;
         if (!U) { s += '<td class="num dim" title="nessun dato">-</td>'; return; }
@@ -12935,10 +13039,12 @@ var UBHL = (function () {
         // il confronto "molto piu' lento" resta tra gli upstream dello stesso PC
         var others = Object.keys(U).filter(function (k) { return k !== n; }).map(function (k) { return U[k].r; });
         var slow = others.length && x.r >= UP_SLOW_MIN && x.r >= UP_SLOW_FACTOR * median(others);
-        var cls = slow ? 'mid' : (x.t >= UP_TO_ALERT ? 'mid' : '');
-        s += '<td class="num ' + cls + '" title="' + x.n + ' report; timeout: ' + x.t + '">' + x.r + ' ms' + (x.t > 0 ? ' (' + x.t + ' t.o.)' : '') + '</td>';
+        var warn = slow || (x.t >= UP_TO_ALERT);
+        var cls = warn ? 'mid' : (best[p.pc] === n ? 'best' : '');
+        s += '<td class="num ' + cls + '" title="' + x.n + ' report; timeout: ' + x.t + '"><span class="big">' + grp(x.r) + ' ms</span>' +
+             (x.t > 0 ? '<span class="sm to">' + grp(x.t) + ' timeout</span>' : '') + bar(Number(x.r)) + '</td>';
       });
-      s += '</tr>';
+      s += '<td class="num avg gs"><span class="big">' + grp(Math.round(avg[n])) + ' ms</span>' + bar(avg[n]) + '</td></tr>';
     });
     return s + '</tbody></table></div>';
   }
@@ -13592,7 +13698,7 @@ var UBHL = (function () {
       latV.push(d.day.recN && d.day.recN[di] > 0 ? d.day.recS[di] / d.day.recN[di] : null);
       sfV.push(d.day.hq && d.day.hq[di] >= 200 ? pct(d.day.sf[di], d.day.hq[di]) : null);
     }
-    s += '<div class="card"><div class="hd"><span>Salute DNS</span><span class="note">tassi sulle sole query dei report con dati DNS; riavvio anomalo = Unbound ripartito con il PC acceso</span></div>' + healthTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Salute DNS</span><span class="note">tassi sulle sole query dei report con dati DNS; riavvio anomalo = Unbound ripartito con il PC acceso. Giallo = da controllare (stesse soglie delle segnalazioni); grigio = zero, tutto regolare; la barra confronta la latenza tra i PC</span></div>' + healthTable(d) + '</div>';
     if (fa.n) {
       s += '<div class="card"><div class="hd"><span>Latenza media di risoluzione per giorno</span><span class="note">tutta la flotta, media pesata, millisecondi</span></div>' + lineChart(d, latV, function (v) { return grp(Math.round(v)) + ' ms'; }, '#4fb3ff', 'Latenza media di risoluzione per giorno') + '</div>';
       s += '<div class="card"><div class="hd"><span>SERVFAIL per giorno</span><span class="note">tutta la flotta; giorni con meno di 200 query esclusi</span></div>' + lineChart(d, sfV, function (v) { return v.toFixed(1).replace('.', ',') + '%'; }, '#ffb300', 'Percentuale SERVFAIL per giorno') + '</div>';
@@ -13600,7 +13706,7 @@ var UBHL = (function () {
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
-    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni; giallo = molto piu\' lento degli altri upstream dello stesso PC o con molti timeout</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento; &#10003; verde = il server risponde, &#10007; rosso = nessun PC riceve risposte; il nome arriva da service.conf di questo PC o dall\'elenco dei server radice e gTLD (.com/.net) contattati in ricorsione; verde = l\'upstream pi&ugrave; veloce su quel PC; giallo = molto pi&ugrave; lento degli altri upstream dello stesso PC o con molti timeout; la barra &egrave; proporzionale alla latenza</span></div>' + upsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Algoritmi DNSSEC dei resolver</span><span class="note" id="algoNote"></span><button type="button" class="ackbtn" id="btnAlgo">Rifai il test</button></div><div id="algoBox">' + algoHtml() + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
     var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
@@ -13644,7 +13750,9 @@ var UBHL = (function () {
   function load() {
     fetch('/api/fleet', { cache: 'no-store', headers: { 'X-Bunker-Fleet': '1' } }).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.data && j.data.ok) {
-        var sig = JSON.stringify(j.data);
+        UPN = (j.names && Object.keys(j.names).length) ? j.names : null;
+        UPF = (j.found && typeof j.found === 'object') ? j.found : {};
+        var sig = JSON.stringify(j.data) + JSON.stringify(UPN) + JSON.stringify(UPF);
         if (lastData && sig === lastSig) { lastAge = j.age || 0; setStatus(lastAge); }
         else { lastSig = sig; UBHL.load(true); try { render(j.data, j.age || 0); } finally { UBHL.load(false); } }
         setBanner(j.err ? 'Ultimo aggiornamento dal proxy non riuscito (' + j.err + '): mostro l\'ultimo riepilogo disponibile.' : '', 'warn');
@@ -13844,6 +13952,156 @@ function Get-FleetSecret {
     return ''
 }
 
+# Scopre il nome dei server contattati dai PC (chiavi "IP@porta" nei dati della flotta) senza elenchi fissi:
+#  - porta 853 (DoT): si apre una connessione TLS e si legge il nome nel certificato del server (SAN/CN)
+#  - altre porte, o se il certificato non da' un nome: DNS inverso (PTR)
+# Il lavoro gira in un runspace in background (mai nel listener), al massimo 10 IP per volta; esito in cache
+# (nome trovato: 7 giorni, non trovato: 30 minuti). Restituisce un JSON chiave -> nome ("" = provato senza esito).
+function Get-FleetFoundNamesJson {
+    param([string]$FleetJson)
+    $ns = $script:FleetNameState
+    $now = Get-Date
+
+    # 1) Raccoglie il lavoro concluso (o scarta uno bloccato da troppo tempo)
+    if ($null -ne $ns.Handle) {
+        if ($ns.Handle.IsCompleted) {
+            try {
+                $res = $ns.Ps.EndInvoke($ns.Handle)
+                foreach ($line in @($res)) {
+                    $parts = ([string]$line).Split("`t")
+                    if ($parts[0]) {
+                        $nm = ''
+                        if ($parts.Count -ge 2) { $nm = $parts[1] }
+                        $ns.Cache[$parts[0]] = @{ N = $nm; T = (Get-Date) }
+                    }
+                }
+            } catch {}
+            try { $ns.Ps.Dispose() } catch {}
+            $ns.Ps = $null; $ns.Handle = $null
+        } elseif (($now - $ns.Started).TotalSeconds -gt 90) {
+            try { [void]$ns.Ps.BeginStop($null, $null) } catch {}
+            $ns.Ps = $null; $ns.Handle = $null
+        }
+    }
+
+    # 2) Chiavi IP@porta presenti nei dati della flotta
+    $keys = @{}
+    try {
+        if ($FleetJson) {
+            foreach ($m in [regex]::Matches($FleetJson, '"((?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)@(\d{1,5})"')) {
+                $keys[($m.Groups[1].Value + '@' + $m.Groups[2].Value)] = 1
+                if ($keys.Count -ge 300) { break }
+            }
+        }
+    } catch {}
+
+    # 3) Quelli da (ri)cercare: prima i DoT (853)
+    $pend = New-Object System.Collections.Generic.List[string]
+    foreach ($k in @($keys.Keys)) {
+        $c = $ns.Cache[$k]
+        $ttl = 1800
+        if ($c -and $c.N) { $ttl = 604800 }
+        if ((-not $c) -or (($now - $c.T).TotalSeconds -gt $ttl)) { $pend.Add([string]$k) }
+    }
+    if (($null -eq $ns.Handle) -and ($pend.Count -gt 0) -and (($now - $ns.LastTry).TotalSeconds -gt 5)) {
+        try {
+            $ns.LastTry = $now
+            $batch = @($pend | Sort-Object { if ($_ -like '*@853') { 0 } else { 1 } } | Select-Object -First 10)
+            $ps = [powershell]::Create()
+            [void]$ps.AddScript({
+                param($items)
+                $out = New-Object System.Collections.Generic.List[string]
+                foreach ($it in $items) {
+                    $at = $it.LastIndexOf('@')
+                    $ip = $it.Substring(0, $at)
+                    $port = [int]$it.Substring($at + 1)
+                    $name = ''
+                    if ($port -eq 853) {
+                        $tcp = $null; $ssl = $null
+                        try {
+                            $ipo = [System.Net.IPAddress]::Parse($ip)
+                            $tcp = New-Object System.Net.Sockets.TcpClient($ipo.AddressFamily)
+                            $ar = $tcp.BeginConnect($ipo, 853, $null, $null)
+                            if ($ar.AsyncWaitHandle.WaitOne(2000, $false)) {
+                                $tcp.EndConnect($ar)
+                                $nst = $tcp.GetStream()
+                                $nst.ReadTimeout = 3000; $nst.WriteTimeout = 3000
+                                $cap = @{ cert = $null }
+                                $blk = { param($s, $c, $ch, $e) $cap['cert'] = $c; return $true }.GetNewClosure()
+                                $cb = [System.Net.Security.RemoteCertificateValidationCallback]$blk
+                                $ssl = New-Object System.Net.Security.SslStream($nst, $false, $cb)
+                                $protos = [System.Security.Authentication.SslProtocols]3072
+                                $ssl.AuthenticateAsClient($ip, $null, $protos, $false)
+                                if ($cap['cert']) {
+                                    $x = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cap['cert'])
+                                    $name = [string]$x.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::DnsName, $false)
+                                    if (-not $name) { $name = [string]$x.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) }
+                                }
+                            }
+                        } catch {} finally {
+                            try { if ($ssl) { $ssl.Dispose() } } catch {}
+                            try { if ($tcp) { $tcp.Close() } } catch {}
+                        }
+                    }
+                    if (-not $name) {
+                        try {
+                            $t = [System.Net.Dns]::GetHostEntryAsync($ip)
+                            if ($t.Wait(2500)) { $name = [string]$t.Result.HostName }
+                        } catch {}
+                    }
+                    $name = ([string]$name).Trim().TrimEnd('.')
+                    if ($name.StartsWith('*.')) { $name = $name.Substring(2) }
+                    $name = $name -replace '[^A-Za-z0-9._ -]', ''
+                    if ($name -eq $ip -or $name.Length -gt 80) { $name = '' }
+                    $out.Add($it + "`t" + $name)
+                }
+                ,$out.ToArray()
+            }).AddArgument($batch)
+            $ns.Ps = $ps
+            $ns.Started = $now
+            $ns.Handle = $ps.BeginInvoke()
+        } catch {
+            $ns.Ps = $null; $ns.Handle = $null
+        }
+    }
+
+    $found = [ordered]@{}
+    foreach ($k in @($keys.Keys)) { $c = $ns.Cache[$k]; if ($c) { $found[[string]$k] = [string]$c.N } }
+    if ($found.Count -eq 0) { return '{}' }
+    return ($found | ConvertTo-Json -Compress)
+}
+
+# Nomi dei resolver (IP -> nome) letti da service.conf ("NOME RESOLVER:" o nome SNI): la pagina /fleet li mostra sotto l'IP
+# e li usa per sapere se un resolver e' ancora attivo. Con cache sulla data di modifica del file.
+function Get-FleetUpstreamNamesJson {
+    try {
+        if (-not [System.IO.File]::Exists($SvcConf)) { return '{}' }
+        $wt = [System.IO.File]::GetLastWriteTimeUtc($SvcConf)
+        $c = $script:FleetNamesCache
+        if ($c -and ($c.Wt -eq $wt) -and $c.Json) { return $c.Json }
+        $map = [ordered]@{}
+        $lastName = ''
+        foreach ($ln in [System.IO.File]::ReadAllLines($SvcConf)) {
+            $tr = $ln.Trim()
+            if ($tr -match 'NOME RESOLVER:\s*(.*)') { $lastName = $matches[1].Trim() }
+            elseif ($tr.StartsWith('#')) { $lastName = '' }
+            elseif ($tr -match 'forward-addr:\s*(\S+?)@(\d+)(?:#(\S+))?') {
+                $fip = [string]$matches[1]
+                $nm = $lastName
+                if (-not $nm) { $nm = [string]$matches[3] }
+                $map[$fip] = $nm
+            }
+        }
+        $json = '{}'
+        if ($map.Count -gt 0) { $json = ($map | ConvertTo-Json -Compress) }
+        $script:FleetNamesCache = @{ Wt = $wt; Json = $json }
+        return $json
+    } catch {
+        if ($script:FleetNamesCache -and $script:FleetNamesCache.Json) { return $script:FleetNamesCache.Json }
+        return '{}'
+    }
+}
+
 function Get-FleetResponseJson {
     $st = $script:FleetState
     $now = Get-Date
@@ -13908,7 +14166,9 @@ function Get-FleetResponseJson {
     $errEsc = ([string]$st.Err) -replace '[^A-Za-z0-9 .:/_-]', ''
     if ($st.Json) {
         $ageNow = [int](($now - $st.Ts).TotalSeconds)
-        return ('{"age":' + $ageNow + ',"err":"' + $errEsc + '","data":' + $st.Json + '}')
+        $foundJson = '{}'
+        try { $foundJson = Get-FleetFoundNamesJson ([string]$st.Json) } catch {}
+        return ('{"age":' + $ageNow + ',"err":"' + $errEsc + '","names":' + (Get-FleetUpstreamNamesJson) + ',"found":' + $foundJson + ',"data":' + $st.Json + '}')
     }
     $pending = 'false'
     if (($null -ne $st.Handle) -or (-not $st.Err)) { $pending = 'true' }
