@@ -463,7 +463,6 @@
   body.disco-on #hdr::before,
   body.disco-on #hdr::after,
   body.ball-on #bgDisc { animation-play-state: paused !important; }
-  @media (prefers-reduced-motion: reduce) { #disco { display: none; } body.disco-on #ov.open #ovNameTx { animation: none; } }
 
   /* === Info a luci discoteca accese: in basso a sinistra logo radio, nome stazione e brano; CD che gira in basso a destra === */
   #discoInfo { position: fixed; z-index: 45; left: 16px; right: auto; margin: 0; width: max-content; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: min(calc(100vw - 110px), 440px);
@@ -491,7 +490,6 @@
   #discoInfo[data-disc="dvd"] .di-vn { background: conic-gradient(from 0deg, #f3e3b3, #fff8e1, #8fa8e8, #d6b8f5, #ffe29a, #9fd8f0, #f3e3b3, #fff8e1, #8fa8e8, #d6b8f5, #ffe29a, #9fd8f0, #f3e3b3); }
   #discoInfo[data-disc="dvd"] .di-lb { width: 28px; height: 28px; background: rgba(255,255,255,.55); }
   @keyframes diSpin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { #discoInfo .di-vn, #discoInfo .di-lg { animation: none; } }
 
   /* === Bande laterali fluide (5 stili, scelta dal selettore "Bande") === */
   .sb { position: fixed; top: var(--hdrh, 137px); bottom: 12px; width: var(--w, 12px); z-index: 6; pointer-events: none; overflow: hidden; opacity: 1; transition: opacity .6s ease; }
@@ -2859,7 +2857,8 @@ window.hdrGeo = function () {
   /* --- EFFETTO DISCOTECA --- */
   (function () {
     var cv = document.getElementById('disco');
-    if (!cv || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    /* niente controllo "riduci animazioni": i browser delle auto lo segnalano quasi sempre e bloccavano la mirror ball */
+    if (!cv) return;
     var cx = cv.getContext('2d'), W = 0, H = 0, dpr = 1, act = 0, beat = 0, nextK = 0, lastT = 0, lastD = 0, cleared = true, i,
         /* qualità adattiva: 0 = piena, 1 = ridotta, 2 = minima; si abbassa da sola se il dispositivo non regge i 30 fps */
         qlT = 0, qlD = [1.25, 1, 0.75], qlI = [28, 28, 40], qlBk = [18, 10, 4], qlDs = [28, 14, 6], qlFl = [8, 5, 3], qlBn = [40, 26, 16], qlPm = [3, 2, 1],
