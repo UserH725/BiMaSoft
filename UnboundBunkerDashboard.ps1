@@ -1622,6 +1622,7 @@ $script:RadarCacheTime = [DateTime]::MinValue
 $script:RadarCacheData = @()
 
 function Get-UpstreamRadar {
+    param([switch]$WithTls)
     if (((Get-Date) - $script:RadarCacheTime).TotalSeconds -ge 8 -or $script:RadarCacheData.Count -eq 0) {
         $radar = New-Object System.Collections.Generic.List[psobject]
         $readFailed = $false
@@ -1671,6 +1672,7 @@ function Get-UpstreamRadar {
                                 ip   = $ip
                                 tag  = $tagName
                                 port = $port
+                                sni  = $sni
                                 ok   = $ok
                                 ms   = $ms
                             })
@@ -1699,7 +1701,336 @@ function Get-UpstreamRadar {
             $script:RadarCacheTime = Get-Date
         }
     }
+    # [v1173.5] Dati TLS / post-quantum raccolti in background (solo la pagina Pro avvia la sonda)
+    if ($WithTls) { Start-UpstreamTlsProbe -Radar $script:RadarCacheData }
+    foreach ($rr in @($script:RadarCacheData)) {
+        try {
+            $ti = $script:TlsInfoStore[('{0}:{1}' -f $rr.ip, $rr.port)]
+            if ($ti) {
+                foreach ($kk in @($ti.Keys)) { $rr | Add-Member -NotePropertyName ([string]$kk) -NotePropertyValue $ti[$kk] -Force }
+            }
+        } catch {}
+    }
     return $script:RadarCacheData
+}
+
+# === UPSTREAM TLS / POST-QUANTUM (v1173.5) ===
+# Sonda dei resolver DoT eseguita in un runspace in background (nessun blocco del ciclo di raccolta da 1 s):
+#  - ClientHello TLS 1.3 grezzo: versione, cifrario e gruppo di scambio chiavi scelti dal server
+#  - ClientHello con soli gruppi ibridi ML-KEM e nessun key_share: se il server risponde con una
+#    HelloRetryRequest per quel gruppo, supporta lo scambio chiavi post-quantum
+#  - SslStream: certificato (tipo chiave, firma, emittente, scadenza, catena, nome)
+# E' una sonda indipendente: NON e' la sessione reale di Unbound (che usa OpenSSL). Aggiornata ogni 30 minuti.
+$script:TlsInfoStore   = [hashtable]::Synchronized(@{})
+$script:TlsProbePs     = $null
+$script:TlsProbeAsync  = $null
+$script:TlsProbeStart  = [DateTime]::MinValue
+$script:UbOpenSslCache = $null
+
+$script:TlsProbeScript = @'
+param($targets, $store)
+$ErrorActionPreference = 'SilentlyContinue'
+
+$gname = @{ 29 = 'X25519'; 23 = 'secp256r1'; 24 = 'secp384r1'; 25 = 'secp521r1'; 30 = 'X448'; 4587 = 'SecP256r1MLKEM768'; 4588 = 'X25519MLKEM768'; 4589 = 'SecP384r1MLKEM1024'; 25497 = 'X25519Kyber768Draft00' }
+$pqGroups = @(4587, 4588, 4589, 25497)
+$sname = @{ 4865 = 'TLS_AES_128_GCM_SHA256'; 4866 = 'TLS_AES_256_GCM_SHA384'; 4867 = 'TLS_CHACHA20_POLY1305_SHA256'; 4868 = 'TLS_AES_128_CCM_SHA256'; 4869 = 'TLS_AES_128_CCM_8_SHA256' }
+$cname = @{ 4865 = 'AES-128-GCM'; 4866 = 'AES-256-GCM'; 4867 = 'ChaCha20-Poly1305'; 4868 = 'AES-128-CCM'; 4869 = 'AES-128-CCM-8' }
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$helloHrr = 'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c'
+
+function RandHex([int]$n) { $b = New-Object byte[] $n; $rng.GetBytes($b); return (($b | ForEach-Object { '{0:x2}' -f $_ }) -join '') }
+function H1([int]$n) { return ('{0:x2}' -f $n) }
+function H2([int]$n) { return ('{0:x4}' -f $n) }
+function H3([int]$n) { return ('{0:x6}' -f $n) }
+function HLen([string]$h) { return [int]($h.Length / 2) }
+function HexToBytes([string]$h) {
+    $o = New-Object byte[] ([int]($h.Length / 2))
+    for ($i = 0; $i -lt $o.Length; $i++) { $o[$i] = [Convert]::ToByte($h.Substring($i * 2, 2), 16) }
+    return ,$o
+}
+function BytesHex($b, [int]$from, [int]$count) {
+    $s = ''
+    for ($i = $from; $i -lt ($from + $count); $i++) { $s += ('{0:x2}' -f $b[$i]) }
+    return $s
+}
+
+# ClientHello TLS 1.3. mode 'cls' = gruppi classici con key_share x25519; mode 'pq' = soli gruppi ibridi ML-KEM, key_share vuoto
+function Build-Hello([string]$sni, [string]$mode, [bool]$alpn) {
+    $exts = ''
+    $tmp = $null
+    if ($sni -and -not [System.Net.IPAddress]::TryParse($sni, [ref]$tmp)) {
+        $nameHex = (([System.Text.Encoding]::ASCII.GetBytes($sni) | ForEach-Object { '{0:x2}' -f $_ }) -join '')
+        $entry = '00' + (H2 (HLen $nameHex)) + $nameHex
+        $list = (H2 (HLen $entry)) + $entry
+        $exts += '0000' + (H2 (HLen $list)) + $list
+    }
+    if ($mode -eq 'pq') { $groups = '11ec' + '11eb' + '11ed' } else { $groups = '001d' + '0017' + '0018' }
+    $exts += '000a' + (H2 ((HLen $groups) + 2)) + (H2 (HLen $groups)) + $groups
+    $sigs = '0403' + '0804' + '0401' + '0503' + '0805' + '0807'
+    $exts += '000d' + (H2 ((HLen $sigs) + 2)) + (H2 (HLen $sigs)) + $sigs
+    $exts += '002b' + '0003' + '02' + '0304'
+    if ($mode -eq 'pq') { $ks = '' } else { $ks = '001d' + '0020' + (RandHex 32) }
+    $exts += '0033' + (H2 ((HLen $ks) + 2)) + (H2 (HLen $ks)) + $ks
+    if ($alpn) {
+        $pl = '03' + '646f74'
+        $exts += '0010' + (H2 ((HLen $pl) + 2)) + (H2 (HLen $pl)) + $pl
+    }
+    $suites = '1301' + '1302' + '1303'
+    $body = '0303' + (RandHex 32) + '20' + (RandHex 32) + (H2 (HLen $suites)) + $suites + '0100' + (H2 (HLen $exts)) + $exts
+    $hs = '01' + (H3 (HLen $body)) + $body
+    return ,(HexToBytes ('160301' + (H2 (HLen $hs)) + $hs))
+}
+
+function Read-Reply($stream) {
+    $buf = New-Object byte[] 8192
+    $got = 0
+    $need = 5
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($got -lt $need -and $sw.ElapsedMilliseconds -lt 2500) {
+        try { $n = $stream.Read($buf, $got, $buf.Length - $got) } catch { break }
+        if ($n -le 0) { break }
+        $got += $n
+        if ($got -ge 5) {
+            $need = 5 + (([int]$buf[3] -shl 8) -bor [int]$buf[4])
+            if ($need -gt $buf.Length) { $need = $buf.Length }
+        }
+    }
+    $out = New-Object byte[] $got
+    [Array]::Copy($buf, $out, $got)
+    return ,$out
+}
+
+function Parse-Reply($b) {
+    $r = @{ kind = 'none'; ver = ''; suite = 0; group = 0; alert = 0 }
+    if ($b.Length -lt 5) { return $r }
+    if ($b[0] -eq 21) { $r.kind = 'alert'; if ($b.Length -ge 7) { $r.alert = [int]$b[6] }; return $r }
+    if ($b[0] -ne 22) { return $r }
+    $p = 5
+    if ($b.Length -lt 48 -or $b[$p] -ne 2) { return $r }
+    $p += 4
+    $p += 2
+    $rand = BytesHex $b $p 32
+    $p += 32
+    $sidLen = [int]$b[$p]
+    $p += 1 + $sidLen
+    if ($p + 5 -gt $b.Length) { return $r }
+    $suite = ([int]$b[$p] -shl 8) -bor [int]$b[$p + 1]
+    $p += 2
+    $p += 1
+    $extLen = ([int]$b[$p] -shl 8) -bor [int]$b[$p + 1]
+    $p += 2
+    $end = [Math]::Min($b.Length, $p + $extLen)
+    if ($rand -eq $helloHrr) { $r.kind = 'hrr' } else { $r.kind = 'sh' }
+    $r.suite = $suite
+    while ($p + 4 -le $end) {
+        $et = ([int]$b[$p] -shl 8) -bor [int]$b[$p + 1]
+        $el = ([int]$b[$p + 2] -shl 8) -bor [int]$b[$p + 3]
+        $p += 4
+        if ($p + 2 -gt $b.Length) { break }
+        if ($et -eq 43 -and $el -ge 2) { $r.ver = (BytesHex $b $p 2) }
+        elseif ($et -eq 51 -and $el -ge 2) { $r.group = ([int]$b[$p] -shl 8) -bor [int]$b[$p + 1] }
+        $p += $el
+    }
+    return $r
+}
+
+function Probe-Raw([string]$ip, [int]$port, [string]$sni, [string]$mode, [bool]$alpn) {
+    $res = @{ kind = 'none'; ver = ''; suite = 0; group = 0; alert = 0 }
+    $tcp = $null
+    try {
+        $ipObj = [System.Net.IPAddress]::Parse($ip)
+        $tcp = New-Object System.Net.Sockets.TcpClient($ipObj.AddressFamily)
+        $ar = $tcp.BeginConnect($ipObj, $port, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne(2000, $false)) { return $res }
+        $tcp.EndConnect($ar)
+        $ns = $tcp.GetStream()
+        $ns.ReadTimeout = 1500
+        $ns.WriteTimeout = 1500
+        $hello = Build-Hello $sni $mode $alpn
+        $ns.Write($hello, 0, $hello.Length)
+        $rep = Read-Reply $ns
+        $res = Parse-Reply $rep
+    } catch {} finally { if ($tcp) { try { $tcp.Close() } catch {} } }
+    return $res
+}
+
+function Probe-CertOnce([string]$ip, [int]$port, [string]$sni, [string]$mode) {
+    $o = @{}
+    $tcp = $null
+    try {
+        $ipObj = [System.Net.IPAddress]::Parse($ip)
+        $tcp = New-Object System.Net.Sockets.TcpClient($ipObj.AddressFamily)
+        $ar = $tcp.BeginConnect($ipObj, $port, $null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne(2000, $false)) { $o.err = 'timeout connessione'; return $o }
+        $tcp.EndConnect($ar)
+        $ns = $tcp.GetStream()
+        $ns.ReadTimeout = 3000
+        $ns.WriteTimeout = 3000
+        $cap = @{ cert = $null; err = 0 }
+        $blk = { param($s, $c, $ch, $e) $cap['cert'] = $c; $cap['err'] = [int]$e; return $true }.GetNewClosure()
+        $cb = [System.Net.Security.RemoteCertificateValidationCallback]$blk
+        $ssl = New-Object System.Net.Security.SslStream($ns, $false, $cb)
+        $target = $ip
+        if ($sni) { $target = $sni }
+        $protos = [System.Security.Authentication.SslProtocols]3072
+        if ([System.Enum]::GetNames([System.Security.Authentication.SslProtocols]) -contains 'Tls13' -and $mode -ne 'tls12') { $protos = [System.Security.Authentication.SslProtocols]15360 }
+        $ssl.AuthenticateAsClient($target, $null, $protos, $false)
+        $o.sch_proto = [string]$ssl.SslProtocol
+        $o.sch_alg = [string]$ssl.CipherAlgorithm
+        $o.sch_bits = [int]$ssl.CipherStrength
+        $o.sch_kx = [string]$ssl.KeyExchangeAlgorithm
+        $o.sch_kxbits = [int]$ssl.KeyExchangeStrength
+        try { $ncs = $ssl.NegotiatedCipherSuite; if ($ncs) { $o.sch_suite = [string]$ncs } } catch {}
+        if ($cap['cert']) {
+            $x = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cap['cert'])
+            $nt = [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName
+            $o.cert_subject = [string]$x.GetNameInfo($nt, $false)
+            $o.cert_issuer = [string]$x.GetNameInfo($nt, $true)
+            $o.cert_to = $x.NotAfter.ToString('yyyy-MM-dd')
+            $o.cert_days = [int][math]::Floor(($x.NotAfter.ToUniversalTime() - [DateTime]::UtcNow).TotalDays)
+            $o.cert_sig = [string]$x.SignatureAlgorithm.FriendlyName
+            $kd = ''
+            try {
+                $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($x)
+                if ($rsa) { $kd = 'RSA ' + $rsa.KeySize }
+            } catch {}
+            if (-not $kd) {
+                try {
+                    $ec = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($x)
+                    if ($ec) {
+                        $curve = [string]$ec.KeySize
+                        if ($ec.KeySize -eq 256) { $curve = 'P-256' } elseif ($ec.KeySize -eq 384) { $curve = 'P-384' } elseif ($ec.KeySize -eq 521) { $curve = 'P-521' }
+                        $kd = 'ECDSA ' + $curve
+                    }
+                } catch {}
+            }
+            if (-not $kd) { $kd = [string]$x.PublicKey.Oid.FriendlyName }
+            $o.cert_key = $kd
+            $e = [int]$cap['err']
+            $o.cert_chain_ok = (($e -band 4) -eq 0)
+            if ($sni) { $o.cert_name_ok = (($e -band 2) -eq 0) } else { $o.cert_name_ok = $null }
+        }
+        try { $ssl.Close() } catch {}
+    } catch {
+        $msg = [string]$_.Exception.Message
+        if ($msg.Length -gt 70) { $msg = $msg.Substring(0, 70) }
+        $o.err = $msg
+    } finally { if ($tcp) { try { $tcp.Close() } catch {} } }
+    return $o
+}
+
+# Ripiego: se SslStream non riesce con TLS 1.3 (tipico di .NET Framework / Windows PowerShell 5.1),
+# riprova con solo TLS 1.2. La callback cattura comunque il certificato del server.
+function Probe-Cert([string]$ip, [int]$port, [string]$sni) {
+    $o = Probe-CertOnce $ip $port $sni 'auto'
+    if (-not $o.cert_key) {
+        $o2 = Probe-CertOnce $ip $port $sni 'tls12'
+        if ($o2.cert_key) { $o = $o2 }
+        elseif ($o.err -and $o2.err) { $o.err = ([string]$o.err + ' | TLS1.2: ' + [string]$o2.err) }
+        elseif ($o2.err) { $o.err = ('TLS1.2: ' + [string]$o2.err) }
+    }
+    return $o
+}
+
+foreach ($t in $targets) {
+    $ip = [string]$t.ip
+    $port = [int]$t.port
+    $key = ('{0}:{1}' -f $ip, $port)
+    try {
+        $sni = [string]$t.sni
+        $a = Probe-Raw $ip $port $sni 'cls' $true
+        if ($a.kind -eq 'alert' -and $a.alert -eq 120) { $a = Probe-Raw $ip $port $sni 'cls' $false }
+        $p = Probe-Raw $ip $port $sni 'pq' $true
+        if ($p.kind -eq 'alert' -and $p.alert -eq 120) { $p = Probe-Raw $ip $port $sni 'pq' $false }
+        $c = Probe-Cert $ip $port $sni
+        $rec = @{ tls_ts = (Get-Date).ToString('o') }
+        if ($a.kind -eq 'sh' -or $a.kind -eq 'hrr') {
+            $rec.tls_ver = 'TLS 1.3'
+            $sid = [int]$a.suite
+            if ($sname.ContainsKey($sid)) { $rec.tls_suite = $sname[$sid]; $rec.tls_cipher = $cname[$sid] }
+            else { $rec.tls_suite = ('0x{0:x4}' -f $sid); $rec.tls_cipher = $rec.tls_suite }
+            $gid = [int]$a.group
+            if ($gname.ContainsKey($gid)) { $rec.tls_group = $gname[$gid] } else { $rec.tls_group = ('0x{0:x4}' -f $gid) }
+        } elseif ($c.sch_proto) {
+            $m = @{ 'Tls13' = 'TLS 1.3'; 'Tls12' = 'TLS 1.2'; 'Tls11' = 'TLS 1.1'; 'Tls' = 'TLS 1.0'; 'Ssl3' = 'SSL 3.0' }
+            if ($m.ContainsKey([string]$c.sch_proto)) { $rec.tls_ver = $m[[string]$c.sch_proto] } else { $rec.tls_ver = [string]$c.sch_proto }
+            if ($c.sch_suite) { $rec.tls_suite = $c.sch_suite; $rec.tls_cipher = (($c.sch_suite -replace '^TLS_', '') -replace '_', '-') }
+            elseif ($c.sch_alg -match '^Aes') { $rec.tls_cipher = ('AES-' + $c.sch_bits) }
+            else { $rec.tls_cipher = ('{0}-{1}' -f $c.sch_alg, $c.sch_bits) }
+            if ($c.sch_kx) { $rec.tls_group = ('{0} {1}' -f $c.sch_kx, $c.sch_kxbits) }
+        } else {
+            $rec.tls_ver = 'N/D'
+        }
+        if ($rec.tls_ver -eq 'N/D') { $rec.tls_pq = 'nd' }
+        elseif ($rec.tls_ver -ne 'TLS 1.3') { $rec.tls_pq = 'no' }
+        elseif ($p.kind -eq 'hrr' -and ($pqGroups -contains [int]$p.group)) { $rec.tls_pq = 'si'; $rec.tls_pqg = $gname[[int]$p.group] }
+        elseif ($p.kind -eq 'alert') { $rec.tls_pq = 'no' }
+        else { $rec.tls_pq = 'nd' }
+        foreach ($k in @('cert_subject', 'cert_issuer', 'cert_to', 'cert_days', 'cert_sig', 'cert_key', 'cert_chain_ok', 'cert_name_ok')) {
+            if ($c.ContainsKey($k)) { $rec[$k] = $c[$k] }
+        }
+        if ($c.err -and -not $rec.cert_key) { $rec.tls_err = [string]$c.err }
+        $store[$key] = $rec
+    } catch {
+        $store[$key] = @{ tls_ts = (Get-Date).ToString('o'); tls_ver = 'N/D'; tls_pq = 'nd'; tls_err = 'sonda fallita' }
+    }
+}
+'@
+
+function Start-UpstreamTlsProbe {
+    param($Radar)
+    try {
+        $now = Get-Date
+        if ($script:TlsProbeAsync) {
+            if ($script:TlsProbeAsync.IsCompleted) {
+                try { $null = $script:TlsProbePs.EndInvoke($script:TlsProbeAsync) } catch {}
+                try { $script:TlsProbePs.Dispose() } catch {}
+                $script:TlsProbeAsync = $null
+                $script:TlsProbePs    = $null
+            } elseif (($now - $script:TlsProbeStart).TotalSeconds -gt 150) {
+                # runspace bloccato da troppo tempo: lo si abbandona, il prossimo giro riparte pulito
+                try { $script:TlsProbePs.Stop() } catch {}
+                try { $script:TlsProbePs.Dispose() } catch {}
+                $script:TlsProbeAsync = $null
+                $script:TlsProbePs    = $null
+            } else {
+                return
+            }
+        }
+        $age     = ($now - $script:TlsProbeStart).TotalSeconds
+        $targets = @()
+        $missing = 0
+        foreach ($r in @($Radar)) {
+            if (-not $r -or -not $r.ok) { continue }
+            if (-not $script:TlsInfoStore.ContainsKey(('{0}:{1}' -f $r.ip, $r.port))) { $missing++ }
+            $targets += @{ ip = [string]$r.ip; port = [int]$r.port; sni = [string]$r.sni }
+        }
+        if ($targets.Count -eq 0) { return }
+        # giro completo ogni 30 minuti; ogni 60 s se qualche resolver online non ha ancora dati
+        if (-not ($age -ge 1800 -or ($missing -gt 0 -and $age -ge 60))) { return }
+        $script:TlsProbeStart = $now
+        $ps = [powershell]::Create()
+        $null = $ps.AddScript($script:TlsProbeScript).AddArgument($targets).AddArgument($script:TlsInfoStore)
+        $script:TlsProbePs    = $ps
+        $script:TlsProbeAsync = $ps.BeginInvoke()
+    } catch {}
+}
+
+# Versione di OpenSSL con cui e' compilato unbound.exe (serve a sapere se il client Unbound puo' negoziare il PQ ibrido: OpenSSL >= 3.5)
+function Get-UnboundOpenSsl {
+    if ($null -ne $script:UbOpenSslCache) { return $script:UbOpenSslCache }
+    $ver = ''
+    try {
+        $ubExe = Join-Path $UbDir "unbound.exe"
+        if ([System.IO.File]::Exists($ubExe)) {
+            foreach ($opt in @('-V', '-h')) {
+                $rawOut = & $ubExe $opt 2>&1 | Out-String
+                if ($rawOut -match 'OpenSSL\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?)') { $ver = $matches[1]; break }
+            }
+        }
+    } catch {}
+    $script:UbOpenSslCache = $ver
+    return $ver
 }
 
 # === DNS PIU' UTILIZZATI DALL'AVVIO (v1112.3) ===
@@ -3911,7 +4242,7 @@ function Get-BunkerStatusJson {
     $liveFeedSummary = Get-LiveFeedSummary
     $connLive    = Get-LightConnFeed
     $trafficAnomalie = Update-AnomalyTracking -liveRcode $liveRcode
-    $radar       = Get-UpstreamRadar
+    $radar       = Get-UpstreamRadar -WithTls
     $upUsage     = Update-UpstreamUsage -Radar $radar -EngineOn ([bool]$engineOn)
     $rootRadar   = Get-RootServersRadar
     $rpz         = Get-RpzBreakdown
@@ -4043,6 +4374,7 @@ function Get-BunkerStatusJson {
         upstream_radar   = $radar
         upstream_usage   = $upUsage
         root_radar       = $rootRadar
+        unbound_openssl  = (Get-UnboundOpenSsl)
         ip_geo           = $ipGeo
         ip_geo3          = $ipGeo3
         ip_asn           = $ipAsn
@@ -6349,7 +6681,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -7966,7 +8298,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -8602,6 +8934,24 @@ $HtmlPage = @'
     white-space: nowrap !important;
   }
 
+  /* [v1173.5] Upstream Radar esteso: TLS, cifratura, post-quantum, certificato */
+  #tabellaRadar td.tls-c { white-space: normal; vertical-align: middle; min-width: 92px; }
+  #tabellaRadar .tl-1 { display: block; font-weight: bold; }
+  #tabellaRadar .tl-2 { display: block; opacity: 0.8; font-size: 0.92em; }
+  .pq-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-weight: bold; border: 1px solid; letter-spacing: 0; }
+  .pq-si   { color: var(--green-bright); border-color: rgba(61, 220, 132, 0.55); background: rgba(32, 139, 76, 0.2); }
+  .pq-half { color: var(--amber-bright); border-color: rgba(255, 179, 0, 0.55); background: rgba(211, 84, 0, 0.16); }
+  .pq-no   { color: var(--red-bright); border-color: rgba(255, 92, 92, 0.5); background: rgba(192, 57, 43, 0.16); }
+  .pq-nd   { color: var(--dim); border-color: var(--border); }
+
+  /* [v1173.5] Statistiche Avanzate Traffico in orizzontale, sotto i badge DNS */
+  #panelStatsAvanz { content-visibility: visible; }
+  #panelStatsAvanz .stats-h { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  #panelStatsAvanz .stat-breakdown-grid { margin-top: 6px; margin-bottom: 8px; }
+  #panelStatsAvanz .stat-card { padding: 8px 8px; }
+  #panelStatsAvanz .stat-card .sc-lbl { margin-bottom: 3px; }
+  #panelStatsAvanz .stat-card .sc-val { font-size: 1.25em; margin-bottom: 2px; }
+
   details { margin-top: 8px; }
   summary { cursor: pointer; color: var(--accent); font-weight: bold; transition: color 0.2s; }
   summary:hover { color: #82caff; }
@@ -8857,7 +9207,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.4 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -9107,46 +9457,10 @@ $HtmlPage = @'
 </div>
 
 <div class="grid-three-columns">
-  <!-- 1. STATISTICHE (Ristretto a flex: 0.65 per cedere spazio) -->
-  <div class="panel" style="margin-bottom: 0; display: flex; flex-direction: column; flex: 0.65; min-width: 250px;">
-    
-    <!-- Titolo diviso su 2 righe con allineamento ottimizzato -->
-    <h2 style="align-items: flex-start;">
-      <span style="margin-top: 2px;">&#128202;</span>
-      <div style="line-height: 1.3;">
-        Statistiche Avanzate Traffico<br>
-        <span style="font-size: 0.75em; color: var(--dim); font-weight: normal; letter-spacing: 0; text-transform: none;">(In-Memory Breakdown)</span>
-      </div>
-    </h2>
-
-    <div style="display: flex; flex-direction: column; gap: 16px;">
-      <div>
-        <div style="font-size: 0.95em; font-weight: bold; color: var(--accent); margin-bottom: 6px;">Codici Risposta (RCODE)</div>
-        <div class="stat-breakdown-grid" id="gridRcode" style="grid-template-columns: repeat(3, 1fr); gap: 6px;"></div>
-        <div class="bar-bg" id="barRcode" style="height: 12px;"></div>
-        <div class="legend-box" style="font-size: 0.75em; line-height: 1.5; margin-top: 8px;">
-          &bull; <b style="color:var(--green-bright)">NOERROR</b>: Lecite/risolte<br>
-          &bull; <b style="color:var(--red-bright)">NXDOMAIN</b>: Inesistenti/<b>bloccate</b><br>
-          &bull; <b style="color:var(--amber-bright)">SERVFAIL</b>: Errori/DNSSEC
-        </div>
-      </div>
-      <div>
-        <div style="font-size: 0.95em; font-weight: bold; color: var(--accent); margin-bottom: 6px;">Tipologia (RR Type)</div>
-        <!-- TRUCCO: Griglia 2x2 invece di 4 in riga per recuperare un sacco di spazio orizzontale! -->
-        <div class="stat-breakdown-grid" id="gridTypes" style="grid-template-columns: repeat(2, 1fr); gap: 6px;"></div>
-        <div class="bar-bg" id="barTypes" style="height: 12px;"></div>
-        <div class="legend-box" style="font-size: 0.75em; line-height: 1.5; margin-top: 8px;">
-          &bull; <b style="color:var(--accent)">A (v4)</b> / <b style="color:var(--purple)">AAAA (v6)</b><br>
-          &bull; <b style="color:#ffffff">HTTPS</b>: ECH, DoH, HTTP/3
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- 2. UPSTREAM RADAR -->
-  <div class="panel" style="margin-bottom: 0; flex: 1.3; min-width: 320px;">
-    <h2>&#128257; Upstream Radar (DoT 853 &amp; Latenza)</h2>
-    <div style="overflow: hidden;"> <!-- MODIFICATO QUI -->
+  <div class="panel" style="margin-bottom: 0; flex: 2.6 1 620px; min-width: 320px;">
+    <h2>&#128257; Upstream Radar (DoT 853, Latenza &amp; Crittografia)</h2>
+    <div style="overflow-x: auto; overflow-y: hidden;">
       <table id="tabellaRadar">
         <thead>
           <tr>
@@ -9156,17 +9470,24 @@ $HtmlPage = @'
             <th title="Bandierine del paese: I = IPinfo, M = MaxMind, D = DB-IP">IP <span style="font-weight:normal;font-size:0.8em;">(I = IPinfo, M = MaxMind, D = DB-IP)</span></th>
             <th>Ms</th>
             <th>Porta 853</th>
+            <th title="Versione TLS, cifrario e gruppo di scambio chiavi negoziati dal server">TLS &amp; Cifratura</th>
+            <th title="Scambio chiavi post-quantum (ibrido ML-KEM)">Post-Quantum</th>
+            <th title="Tipo di chiave, firma, emittente, scadenza, catena e nome del certificato">Certificato</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td colspan="5" class="muted">Verifica in corso...</td></tr>
+          <tr><td colspan="8" class="muted">Verifica in corso...</td></tr>
         </tbody>
       </table>
+    </div>
+    <div id="radarTlsNote" class="legend-box" style="font-size: 0.72em; line-height: 1.5; margin-top: 6px;">
+      Sonda TLS indipendente (non e' la sessione reale di Unbound), aggiornata ogni 30 min. Client Unbound: <span id="radarUbSsl">...</span>.
+      Il post-quantum riguarda lo scambio chiavi; i certificati restano classici (RSA/ECDSA).
     </div>
   </div>
 
   <!-- 3. ROOT RADAR -->
-  <div class="panel" style="margin-bottom: 0; flex: 1.3; min-width: 320px;">
+  <div class="panel" style="margin-bottom: 0; flex: 1 1 340px; min-width: 320px;">
     <h2>&#127757; Root Server (Latenza ICMP)</h2>
     <div style="overflow: hidden;"> <!-- MODIFICATO QUI -->
       <table id="tabellaRootRadar">
@@ -9188,7 +9509,31 @@ $HtmlPage = @'
   </div>
 </div>
 
-
+<!-- STATISTICHE AVANZATE TRAFFICO (in orizzontale, sotto i badge DNS) -->
+<div class="panel" id="panelStatsAvanz">
+  <h2>&#128202; Statistiche Avanzate Traffico <span style="font-size: 0.75em; color: var(--dim); font-weight: normal; letter-spacing: 0; text-transform: none;">(In-Memory Breakdown)</span></h2>
+  <div class="stats-h">
+    <div style="flex: 3 1 340px; min-width: 300px;">
+      <div style="font-size: 0.95em; font-weight: bold; color: var(--accent);">Codici Risposta (RCODE)</div>
+      <div class="stat-breakdown-grid" id="gridRcode" style="grid-template-columns: repeat(3, 1fr); gap: 6px;"></div>
+      <div class="bar-bg" id="barRcode" style="height: 12px;"></div>
+      <div class="legend-box" style="font-size: 0.75em; line-height: 1.5; margin-top: 6px;">
+        &bull; <b style="color:var(--green-bright)">NOERROR</b>: Lecite/risolte &nbsp;
+        &bull; <b style="color:var(--red-bright)">NXDOMAIN</b>: Inesistenti/<b>bloccate</b> &nbsp;
+        &bull; <b style="color:var(--amber-bright)">SERVFAIL</b>: Errori/DNSSEC
+      </div>
+    </div>
+    <div style="flex: 4 1 420px; min-width: 300px;">
+      <div style="font-size: 0.95em; font-weight: bold; color: var(--accent);">Tipologia (RR Type)</div>
+      <div class="stat-breakdown-grid" id="gridTypes" style="grid-template-columns: repeat(4, 1fr); gap: 6px;"></div>
+      <div class="bar-bg" id="barTypes" style="height: 12px;"></div>
+      <div class="legend-box" style="font-size: 0.75em; line-height: 1.5; margin-top: 6px;">
+        &bull; <b style="color:var(--accent)">A (v4)</b> / <b style="color:var(--purple)">AAAA (v6)</b> &nbsp;
+        &bull; <b style="color:#ffffff">HTTPS</b>: ECH, DoH, HTTP/3
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="panel" id="cerberoRuntimePanel">
   <h2>&#128737;&#65039; Cerbero - Sessione PC (dall'accensione)</h2>
@@ -11450,6 +11795,52 @@ async function refresh(forceVersions) {
       <div class="bar-fill" style="width:${pAltro}%; background:var(--dim);" title="ALTRO: ${pAltro}%"></div>
     `;
 
+    /* [v1173.5] Upstream Radar: celle TLS / post-quantum / certificato */
+    const tlsEsc = (x) => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const tlsPqClient = (v) => { const m = /^(\d+)\.(\d+)/.exec(String(v || '')); if (!m) return null; const ma = +m[1], mi = +m[2]; return (ma > 3) || (ma === 3 && mi >= 5); };
+    const tlsUbSsl = d.unbound_openssl || '';
+    const tlsPqCli = tlsPqClient(tlsUbSsl);
+    const tlsNoteEl = document.getElementById('radarUbSsl');
+    if (tlsNoteEl) tlsNoteEl.textContent = tlsUbSsl ? ('OpenSSL ' + tlsUbSsl + (tlsPqCli ? " (puo' negoziare il PQ ibrido)" : ' (senza PQ: serve OpenSSL 3.5 o superiore)')) : 'versione OpenSSL non rilevata';
+    const tlsCellsHtml = (r) => {
+      if (!r.ok) return '<td colspan="3" class="muted">-</td>';
+      if (!r.tls_ts) return '<td colspan="3" class="muted">sonda TLS in corso...</td>';
+      if ((!r.tls_ver || r.tls_ver === 'N/D') && !r.cert_key) return '<td colspan="3" class="muted">sonda TLS non riuscita' + (r.tls_err ? ' (' + tlsEsc(r.tls_err) + ')' : '') + '</td>';
+
+      /* 1) versione TLS, cifrario, gruppo di scambio chiavi */
+      const vCls = r.tls_ver === 'TLS 1.3' ? 'esito-ok' : (r.tls_ver === 'TLS 1.2' ? 'esito-attenzione' : 'esito-warn');
+      const tTip = 'Versione: ' + (r.tls_ver || 'N/D') + '\nSuite: ' + (r.tls_suite || 'N/D') + '\nScambio chiavi: ' + (r.tls_group || 'N/D');
+      const c1 = '<td class="tls-c" title="' + tlsEsc(tTip) + '"><span class="tl-1 ' + vCls + '">' + tlsEsc(r.tls_ver || 'N/D') + '</span><span class="tl-2">' + tlsEsc(r.tls_cipher || '-') + (r.tls_group ? ' &middot; ' + tlsEsc(r.tls_group) : '') + '</span></td>';
+
+      /* 2) post-quantum */
+      let pCls = 'pq-nd', pTxt = 'N/D', pL2 = '', pTip = 'Sonda post-quantum non conclusiva.';
+      if (r.tls_pq === 'si') {
+        const g = r.tls_pqg || 'ibrido ML-KEM';
+        pL2 = g;
+        if (tlsPqCli === false) {
+          pCls = 'pq-half'; pTxt = 'SOLO SERVER';
+          pTip = 'Il server supporta ' + g + ' ma Unbound usa OpenSSL ' + tlsUbSsl + " (precedente alla 3.5): la sessione reale di Unbound NON e' post-quantum.";
+        } else {
+          pCls = 'pq-si'; pTxt = 'SI';
+          pTip = 'Il server supporta lo scambio chiavi ibrido ' + g + (tlsPqCli === true ? ' e Unbound (OpenSSL ' + tlsUbSsl + ") puo' negoziarlo." : '. Versione OpenSSL di Unbound non rilevata.') + ' Il certificato resta classico (RSA/ECDSA).';
+        }
+      } else if (r.tls_pq === 'no') {
+        pCls = 'pq-no'; pTxt = 'NO'; pL2 = r.tls_group || '';
+        pTip = 'Solo scambio chiavi classico' + (r.tls_ver && r.tls_ver !== 'TLS 1.3' ? ' (' + r.tls_ver + ' non supporta il post-quantum)' : '') + ': una cattura del traffico fatta oggi potrebbe essere decifrata in futuro (harvest now, decrypt later).';
+      }
+      const c2 = '<td class="tls-c" title="' + tlsEsc(pTip) + '"><span class="tl-1"><span class="pq-badge ' + pCls + '">' + pTxt + '</span></span><span class="tl-2">' + tlsEsc(pL2) + '</span></td>';
+
+      /* 3) certificato */
+      const dd = (r.cert_days == null) ? null : Number(r.cert_days);
+      const dCls = dd == null ? 'muted' : (dd < 8 ? 'esito-warn' : (dd < 30 ? 'esito-attenzione' : 'esito-ok'));
+      const noCert = !r.cert_key; const dTxt = dd == null ? (noCert ? 'certificato non letto' : 'scadenza N/D') : (dd < 0 ? 'SCADUTO' : dd + ' gg');
+      const chain = r.cert_chain_ok === false ? '<span class="esito-warn">catena NON valida</span>' : (r.cert_chain_ok === true ? '<span class="esito-ok">catena OK</span>' : '');
+      const nm = r.cert_name_ok === false ? '<span class="esito-warn">nome NON corrisponde</span>' : (r.cert_name_ok === true ? '<span class="esito-ok">nome OK</span>' : (noCert ? '<span class="muted">nome non letto</span>' : '<span class="esito-attenzione">nome non verificato</span>'));
+      const cTip = 'Soggetto: ' + (r.cert_subject || 'N/D') + '\nEmittente: ' + (r.cert_issuer || 'N/D') + '\nValido fino al: ' + (r.cert_to || 'N/D') + '\nFirma: ' + (r.cert_sig || 'N/D') + '\nChiave: ' + (r.cert_key || 'N/D') + (r.tls_err ? '\nErrore sonda certificato: ' + r.tls_err : '') + (r.sni ? '\nNome verificato: ' + r.sni : "\nNessun #nome in service.conf: Unbound non verifica l'identita del server");
+      const c3 = '<td class="tls-c" title="' + tlsEsc(cTip) + '"><span class="tl-1">' + tlsEsc(r.cert_key || '-') + (r.cert_sig ? ' <span style="font-weight:normal; opacity:0.75;">' + tlsEsc(r.cert_sig) + '</span>' : '') + '</span><span class="tl-2">' + tlsEsc(r.cert_issuer || '-') + ' &middot; <span class="' + dCls + '">' + dTxt + '</span>' + (chain ? ' &middot; ' + chain : '') + ' &middot; ' + nm + '</span></td>';
+      return c1 + c2 + c3;
+    };
+
     const tbodyRadar = document.querySelector('#tabellaRadar tbody');
     tbodyRadar.innerHTML = '';
     ipgIn(d.ip_geo);
@@ -11459,7 +11850,7 @@ async function refresh(forceVersions) {
     if (!Array.isArray(radar)) { radar = [radar]; }
 
     if (radar.length === 0) {
-      tbodyRadar.innerHTML = '<tr><td colspan="5" class="muted">Nessun resolver configurato nel file service.conf</td></tr>';
+      tbodyRadar.innerHTML = '<tr><td colspan="8" class="muted">Nessun resolver configurato nel file service.conf</td></tr>';
     } else {
       radar.forEach((r, index) => {
         const tr = document.createElement('tr');
@@ -11472,7 +11863,7 @@ async function refresh(forceVersions) {
         const stText = r.ok ? '<span class="esito-ok">PORTA 853 OK</span>' : '<span class="esito-warn">IRRAGGIUNGIBILE</span>';
         const msText = r.ok ? r.ms + ' ms' : 'TIMEOUT';
 
-        tr.innerHTML = `<td>${stIcon}</td><td style="font-weight:bold;">${tagHtml}</td><td>${ipg3Inline(r.ip)}${r.ip || '-'}:${r.port || '853'}</td><td class="latency" style="color:${rc}; font-weight:bold;">${msText}</td><td>${stText}</td>`;
+        tr.innerHTML = `<td>${stIcon}</td><td style="font-weight:bold;">${tagHtml}</td><td>${ipg3Inline(r.ip)}${r.ip || '-'}:${r.port || '853'}</td><td class="latency" style="color:${rc}; font-weight:bold;">${msText}</td><td>${stText}</td>${tlsCellsHtml(r)}`;
         tbodyRadar.appendChild(tr);
       });
     }
