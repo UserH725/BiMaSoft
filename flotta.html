@@ -673,7 +673,102 @@ var UBHL = (function () {
   })();
   var UPF = {};                // chiave IP@porta -> nome scoperto (non usato nella pagina pubblica: resta vuoto)
   var UPN = null;              // IP -> nome del resolver da service.conf (solo dashboard locale: qui sempre null)
-  var UP_KNOWN = { '194.242.2.2': 'Mullvad', '194.242.2.3': 'Mullvad', '194.242.2.4': 'Mullvad', '194.242.2.5': 'Mullvad', '194.242.2.6': 'Mullvad', '194.242.2.9': 'Mullvad', '9.9.9.9': 'Quad9', '9.9.9.10': 'Quad9', '9.9.9.11': 'Quad9', '149.112.112.9': 'Quad9', '149.112.112.10': 'Quad9', '149.112.112.11': 'Quad9', '149.112.112.112': 'Quad9', '1.1.1.1': 'Cloudflare', '1.0.0.1': 'Cloudflare', '1.1.1.2': 'Cloudflare', '1.0.0.2': 'Cloudflare', '1.1.1.3': 'Cloudflare', '1.0.0.3': 'Cloudflare', '172.64.36.1': 'Cloudflare Gateway', '172.64.36.2': 'Cloudflare Gateway', '8.8.8.8': 'Google', '8.8.4.4': 'Google', '76.76.2.11': 'Control D', '76.76.10.11': 'Control D', '208.67.222.222': 'OpenDNS', '208.67.220.220': 'OpenDNS', '185.222.222.222': 'DNS.SB', '185.184.222.222': 'DNS.SB', '94.140.14.14': 'AdGuard DNS', '94.140.15.15': 'AdGuard DNS', '94.140.14.140': 'AdGuard DNS', '94.140.14.141': 'AdGuard DNS', '193.110.81.0': 'dns0.eu', '185.253.5.0': 'dns0.eu', '185.228.168.9': 'CleanBrowsing', '185.228.169.9': 'CleanBrowsing' };
+
+  // ---- Scoperta dei nomi degli upstream (pagina pubblica): il browser cerca da solo il nome di ogni IP non noto ----
+  // 1) DNS inverso (PTR) tramite DoH (Cloudflare, ripiego Google)  2) se non c'e' PTR, intestatario dell'indirizzo via RDAP.
+  // Si interrogano solo IP pubblici dei server DNS (mai dati dei PC); risultati in cache nel browser (30 giorni, 1 giorno se vuoti).
+  var UPT = {}, UPS = {}, UPC = {}, UPQ = [], UPQD = {}, UPB = 0, upCount = 0, upTimer = null;
+  var UP_CK = 'ub_upstream_names_v1', UP_OK_MS = 30 * 864e5, UP_NO_MS = 864e5, UP_MAX_LOOKUPS = 80, UP_PARALLEL = 4;
+  function upIp(key) { return String(key).replace(/@\d+$/, '').replace(/^\[|\]$/g, ''); }
+  function upCacheLoad() {
+    try {
+      var c = JSON.parse(localStorage.getItem(UP_CK) || '{}'), now = Date.now(), k, e;
+      for (k in c) { e = c[k]; if (!e || now - e.ts > (e.n ? UP_OK_MS : UP_NO_MS)) { continue; } UPC[k] = e; UPT[k] = 1; if (e.n) { UPF[k] = e.n; UPS[k] = e.s; } }
+    } catch (x) { }
+  }
+  function upCacheSave() { try { localStorage.setItem(UP_CK, JSON.stringify(UPC)); } catch (x) { } }
+  function upIsPrivate(ip) {
+    if (ip.indexOf(':') >= 0) { return /^::1?$/.test(ip) || /^(f[cd]|fe[89ab])/i.test(ip); }
+    var q = ip.split('.').map(Number);
+    if (q.length !== 4 || q.some(function (x) { return !(x >= 0 && x <= 255); })) { return true; }
+    return q[0] === 0 || q[0] === 10 || q[0] === 127 || (q[0] === 169 && q[1] === 254) || (q[0] === 172 && q[1] >= 16 && q[1] <= 31) || (q[0] === 192 && q[1] === 168) || (q[0] === 100 && q[1] >= 64 && q[1] <= 127);
+  }
+  function upArpa(ip) {
+    if (ip.indexOf(':') < 0) { return ip.split('.').reverse().join('.') + '.in-addr.arpa'; }
+    var h = ip.split('::'), a = h[0] ? h[0].split(':') : [], b = (h.length > 1 && h[1]) ? h[1].split(':') : [], g = a.slice(), z = 8 - a.length - b.length, i;
+    if (h.length > 1) { for (i = 0; i < z; i++) { g.push('0'); } g = g.concat(b); }
+    return g.map(function (x) { return ('0000' + x).slice(-4); }).join('').split('').reverse().join('.') + '.ip6.arpa';
+  }
+  function upFetch(url, accept) {
+    var ac = (typeof AbortController === 'function') ? new AbortController() : null, tm = ac ? setTimeout(function () { ac.abort(); }, 7000) : 0;
+    return fetch(url, { headers: { 'accept': accept }, signal: ac ? ac.signal : undefined }).then(function (r) {
+      clearTimeout(tm); if (!r.ok) { throw new Error('http ' + r.status); } return r.json();
+    }, function (e) { clearTimeout(tm); throw e; });
+  }
+  function upPtr(ip) {
+    var q = encodeURIComponent(upArpa(ip));
+    function ask(u) {
+      return upFetch(u, 'application/dns-json').then(function (j) {
+        var a = (j && j.Answer) || [], i;
+        for (i = 0; i < a.length; i++) { if (a[i].type === 12 && a[i].data) { return String(a[i].data).replace(/\.$/, ''); } }
+        return '';
+      });
+    }
+    return ask('https://cloudflare-dns.com/dns-query?type=PTR&name=' + q).catch(function () { return ask('https://dns.google/resolve?type=PTR&name=' + q); });
+  }
+  function upRdap(ip) {
+    return upFetch('https://rdap.org/ip/' + encodeURIComponent(ip), 'application/rdap+json, application/json').then(function (j) {
+      var best = '', rank = 0;
+      (function walk(list) {
+        (list || []).forEach(function (e) {
+          var fn = '', v = (e.vcardArray && e.vcardArray[1]) || [], r = (e.roles || []).join(' '), sc = /registrant/.test(r) ? 3 : (/administrative|technical|abuse|noc/.test(r) ? 0 : 1);
+          v.forEach(function (f) { if (f[0] === 'fn' && f[3]) { fn = String(f[3]); } });
+          if (fn && sc > rank) { best = fn; rank = sc; }
+          walk(e.entities);
+        });
+      })(j && j.entities);
+      return best || ((j && j.name) ? String(j.name) : '');
+    });
+  }
+  function upResolve(key) {
+    var ip = upIp(key);
+    return upPtr(ip).catch(function () { return ''; }).then(function (n) {
+      if (n) { return { n: n, s: 'ptr' }; }
+      return upRdap(ip).then(function (o) { return o ? { n: o, s: 'rdap' } : null; }, function () { return null; });
+    });
+  }
+  function upSchedule() {   // ridisegna solo la tabella upstream, a lotti
+    if (upTimer) { return; }
+    upTimer = setTimeout(function () {
+      upTimer = null; upCacheSave();
+      var b = $('upsBox'); if (b && lastData) { b.innerHTML = upsTable(lastData); }
+    }, 500);
+  }
+  function upPump() {
+    while (UPB < UP_PARALLEL && UPQ.length) {
+      (function (key) {
+        UPB++;
+        upResolve(key).then(function (r) {
+          UPB--; UPT[key] = 1; UPC[key] = { n: r ? r.n : '', s: r ? r.s : '', ts: Date.now() };
+          if (r) { UPF[key] = r.n; UPS[key] = r.s; }
+          upSchedule(); upPump();
+        });
+      })(UPQ.shift());
+    }
+  }
+  function ubNames(d) {
+    var keys = {}, key, ip;
+    (d.pcs || []).forEach(function (p) { for (var k in (p.ua || {})) { keys[k] = 1; } });
+    for (key in keys) {
+      ip = upIp(key);
+      if (UPT[key] || UPQD[key] || UPF[key] || UP_KNOWN[ip] || UP_KIND[ip] || (UPN && Object.prototype.hasOwnProperty.call(UPN, ip))) { continue; }
+      if (upIsPrivate(ip) || upCount >= UP_MAX_LOOKUPS) { UPT[key] = 1; continue; }
+      upCount++; UPQD[key] = 1; UPQ.push(key);
+    }
+    upPump(); if (UPQ.length === 0 && UPB === 0) { upSchedule(); }
+  }
+  upCacheLoad();
+  var UP_KNOWN = { '194.242.2.2': 'Mullvad', '194.242.2.3': 'Mullvad', '194.242.2.4': 'Mullvad', '194.242.2.5': 'Mullvad', '194.242.2.6': 'Mullvad', '194.242.2.9': 'Mullvad', '9.9.9.9': 'Quad9', '9.9.9.10': 'Quad9', '9.9.9.11': 'Quad9', '149.112.112.9': 'Quad9', '149.112.112.10': 'Quad9', '149.112.112.11': 'Quad9', '149.112.112.112': 'Quad9', '1.1.1.1': 'Cloudflare', '1.0.0.1': 'Cloudflare', '1.1.1.2': 'Cloudflare', '1.0.0.2': 'Cloudflare', '1.1.1.3': 'Cloudflare', '1.0.0.3': 'Cloudflare', '172.64.36.1': 'Cloudflare Gateway', '172.64.36.2': 'Cloudflare Gateway', '8.8.8.8': 'Google', '8.8.4.4': 'Google', '76.76.2.11': 'Control D', '76.76.10.11': 'Control D', '208.67.222.222': 'OpenDNS', '208.67.220.220': 'OpenDNS', '208.67.222.220': 'OpenDNS', '208.67.220.222': 'OpenDNS', '208.67.222.123': 'OpenDNS FamilyShield', '208.67.220.123': 'OpenDNS FamilyShield', '185.222.222.222': 'DNS.SB', '185.184.222.222': 'DNS.SB', '94.140.14.14': 'AdGuard DNS', '94.140.15.15': 'AdGuard DNS', '94.140.14.140': 'AdGuard DNS', '94.140.14.141': 'AdGuard DNS', '193.110.81.0': 'dns0.eu', '185.253.5.0': 'dns0.eu', '185.228.168.9': 'CleanBrowsing', '185.228.169.9': 'CleanBrowsing' };
   var EV_ERR_BAD = 5;          // aggiornamenti zone con errore in 30 giorni oltre i quali la segnalazione diventa rossa
   var FB_ALERT = 3;            // invii con DNS di emergenza oltre i quali segnalare
   var WD_BAD = 3;              // watcher DNS falliti oltre i quali la segnalazione diventa rossa
@@ -964,9 +1059,9 @@ var UBHL = (function () {
       if (conf) { return { n: UPN[ip] || UP_KNOWN[ip] || '', t: 'resolver configurato in service.conf' }; }
       if (k) { return { n: k.n, t: k.k === 'root' ? 'server radice DNS contattato da Unbound in ricorsione' : 'server gTLD contattato da Unbound in ricorsione' }; }
       if (UP_KNOWN[ip]) { return { n: UP_KNOWN[ip], t: 'resolver pubblico noto' }; }
-      var tried = true;   // pagina pubblica: nessun server locale che scopre i nomi, quindi niente attesa
-      if (UPF[key]) { return { n: UPF[key], t: (dot ? 'nome letto dal certificato TLS del server' : 'nome ricavato con il DNS inverso') }; }
-      var lab = tried ? 'nome non rilevato' : 'ricerca del nome in corso...';
+      var tried = !!UPT[key];   // false finche' il browser sta ancora cercando il nome (PTR/RDAP)
+      if (UPF[key]) { return { n: UPF[key], t: (UPS[key] === 'rdap' ? 'intestatario dell indirizzo IP (RDAP)' : (UPS[key] === 'ptr' ? 'nome ricavato con il DNS inverso (PTR)' : (dot ? 'nome letto dal certificato TLS del server' : 'nome ricavato con il DNS inverso'))) }; }
+      var lab = tried ? (upIsPrivate(ip) ? 'indirizzo privato, nome non rilevabile' : 'nome non rilevato') : 'ricerca del nome in corso...';
       if (dot) { return { n: '', t: 'resolver DoT (porta 853)', l: 'resolver DoT, ' + lab }; }
       return { n: '', t: UPN ? 'server DNS autorevole contattato da Unbound in ricorsione' : '', l: (UPN ? 'server autorevole, ' : '') + lab };
     }
@@ -1624,7 +1719,7 @@ var UBHL = (function () {
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
-    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento; &#10003; verde = il server risponde, &#10007; rosso = nessun PC riceve risposte; il nome arriva da service.conf di questo PC o dall\'elenco dei server radice e gTLD (.com/.net) contattati in ricorsione; verde = l\'upstream pi&ugrave; veloce su quel PC; giallo = molto pi&ugrave; lento degli altri upstream dello stesso PC o con molti timeout; la barra &egrave; proporzionale alla latenza</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento; &#10003; verde = il server risponde, &#10007; rosso = nessun PC riceve risposte; il nome arriva da service.conf di questo PC o dall\'elenco dei server radice e gTLD (.com/.net) contattati in ricorsione, altrimenti lo cerca il browser (DNS inverso, poi RDAP); verde = l\'upstream pi&ugrave; veloce su quel PC; giallo = molto pi&ugrave; lento degli altri upstream dello stesso PC o con molti timeout; la barra &egrave; proporzionale alla latenza</span></div>' + '<div id="upsBox">' + upsTable(d) + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
     var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
     s += '<div class="card"><div class="hd"><span>Ultimi eventi</span><span><select id="selEv">' + evOpts + '</select></span></div><div id="evBox">' + evList(d) + '</div></div>';
@@ -1636,6 +1731,7 @@ var UBHL = (function () {
     var tmpL = document.createElement('div'), hostL = $('app'); tmpL.innerHTML = s; hostL.textContent = '';
     layoutApp(tmpL, nImp).forEach(function (nd) { hostL.appendChild(nd); });
     algoPaint();
+    ubNames(d);
     var sel = $('selPc');
     if (sel) {
       var ok = false; pcs.forEach(function (p) { if (p.pc === selPc) { ok = true; } });
