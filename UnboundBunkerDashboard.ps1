@@ -13060,11 +13060,11 @@ var UBHL = (function () {
     ALG.forEach(function (a) {
       var tot = 0, ok = 0;
       dot.forEach(function (r) { var v = (r.r || {})[a[0]]; if (v && v !== 'nd') { tot++; if (v === 'ok') { ok++; } } });
-      parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' resolver');
+      parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' indirizzi');
     });
     var t13 = 0, t13n = 0;
     dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
-    parts.push('<b>TLS 1.3</b>: ' + t13 + ' su ' + t13n + ' resolver');
+    parts.push('<b>TLS 1.3</b>: ' + t13 + ' su ' + t13n + ' indirizzi');
     var s = '<b>Responso:</b> ' + parts.join(' &middot; ');
     if (loc) {
       var bk = ALG.map(function (a) { var v = (loc.r || {})[a[0]], t = ALG_V[v] || ALG_V.nd; return esc(a[1]) + ' ' + t[0]; });
@@ -13074,7 +13074,7 @@ var UBHL = (function () {
   }
   function algoHtml() {
     if (!algoData || !algoData.rows) {
-      return '<div class="dim">' + (algoErr ? 'Test non riuscito: ' + esc(algoErr) : (algoRun ? 'Test in corso (qualche decina di secondi)...' : 'In attesa del primo test...')) + '</div>';
+      return '<div class="dim">' + (algoErr ? 'Test non riuscito: ' + esc(algoErr) : (algoRun ? 'Test in corso (con molti indirizzi puo\' richiedere alcuni minuti)...' : 'In attesa del primo test...')) + '</div>';
     }
     var rows = algoData.rows;
     var s = '<div class="sub" style="margin-bottom:8px">' + algoSummary(rows) + '</div>';
@@ -13559,7 +13559,7 @@ var UBHL = (function () {
       dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
       if (t13n && t13 < t13n && worst === 'ok') { worst = 'mid'; }
       parts.push('TLS 1.3 ' + t13 + '/' + t13n);
-      add('Algoritmi DNSSEC e TLS 1.3', worst, parts.join(' - ') + ' (resolver che li supportano)');
+      add('Algoritmi DNSSEC e TLS 1.3', worst, parts.join(' - ') + ' (indirizzi che li supportano)');
     })();
     var anyBad = grave.length > 0 || chk.some(function (c) { return c.s === 'bad'; }), anyMid = chk.some(function (c) { return c.s === 'mid'; });
     var o = anyBad ? 'bad' : 'ok';   // senza situazioni gravi lo stato generale e' sempre verde
@@ -14395,8 +14395,10 @@ $script:AlgoWorker = {
         return $row
     }
 
-    # Resolver di service.conf (stessa lettura dell'Upstream Radar): uno per fornitore, IPv4 preferito
+    # Resolver di service.conf (stessa lettura dell'Upstream Radar): TUTTI gli indirizzi IPv4 e IPv6, nell'ordine del file.
+    # Si scartano solo i doppioni esatti (stesso IP, porta e nome TLS).
     $groups = New-Object 'System.Collections.Generic.List[object]'
+    $seen = @{}
     $lastName = ''
     foreach ($ln in (Get-Content -LiteralPath $svcConf -ErrorAction Stop)) {
         $tr = $ln.Trim()
@@ -14405,10 +14407,11 @@ $script:AlgoWorker = {
         elseif ($tr -match 'forward-addr:\s*(\S+?)@(\d+)(?:#(\S+))?') {
             $ip = $matches[1]; $port = [int]$matches[2]; $sni = $matches[3]
             $key = $lastName; if (-not $key) { $key = $sni }; if (-not $key) { $key = $ip }
-            $g = $null
-            foreach ($x in $groups) { if ($x.key -eq $key) { $g = $x; break } }
-            if ($null -eq $g) { $groups.Add(@{ key = $key; ip = $ip; port = $port; sni = $sni }) }
-            elseif ($g.ip.Contains(':') -and -not $ip.Contains(':')) { $g.ip = $ip; $g.port = $port; $g.sni = $sni }
+            $uid = "$ip|$port|$sni"
+            if (-not $seen.ContainsKey($uid)) {
+                $seen[$uid] = $true
+                $groups.Add(@{ key = $key; ip = $ip; port = $port; sni = $sni })
+            }
         }
     }
 
@@ -14441,7 +14444,7 @@ function Get-AlgoResponseJson {
             }
             try { $st.Ps.Dispose() } catch {}
             $st.Ps = $null; $st.Handle = $null
-        } elseif (($now - $st.Started).TotalSeconds -gt 240) {
+        } elseif (($now - $st.Started).TotalSeconds -gt 900) {
             try { [void]$st.Ps.BeginStop($null, $null) } catch {}
             $st.Ps = $null; $st.Handle = $null; $st.Err = 'timeout del test'
         }
