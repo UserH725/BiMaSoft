@@ -13033,6 +13033,12 @@ var UBHL = (function () {
     }
   }
 
+  function upsCount(d) {   // numero di upstream distinti (IP@porta) tra tutti i PC: le righe della tabella
+    var seen = {};
+    (d.pcs || []).forEach(function (p) { for (var k in (p.ua || {})) { seen[k] = 1; } });
+    return Object.keys(seen).length;
+  }
+
   function upsTable(d) {
     // Righe = upstream (resolver) dal piu' veloce al piu' lento, colonne = Stato + PC + media di flotta.
     var pcsL = d.pcs || [], ips = {}, any = false;
@@ -13750,7 +13756,7 @@ var UBHL = (function () {
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
-    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento</span></div><div class="ups-leg"><span><b class="g">&#10003;</b> risponde</span><span><b class="r">&#10007;</b> nessun PC riceve risposte</span><span><b class="g">verde</b> il pi&ugrave; veloce su quel PC</span><span><b class="a">giallo</b> molto pi&ugrave; lento o molti timeout</span><span>barra proporzionale alla latenza</span><span>clic sul nome di un PC: va al suo resolver pi&ugrave; veloce</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">' + upsCount(d) + ' server &middot; media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento</span></div><div class="ups-leg"><span><b class="g">&#10003;</b> risponde</span><span><b class="r">&#10007;</b> nessun PC riceve risposte</span><span><b class="g">verde</b> il pi&ugrave; veloce su quel PC</span><span><b class="a">giallo</b> molto pi&ugrave; lento o molti timeout</span><span>barra proporzionale alla latenza</span><span>clic sul nome di un PC: va al suo resolver pi&ugrave; veloce</span></div>' + upsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Algoritmi DNSSEC dei resolver</span><span class="note" id="algoNote"></span><button type="button" class="ackbtn" id="btnAlgo">Rifai il test</button></div><div id="algoBox">' + algoHtml() + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
     var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
@@ -14036,7 +14042,6 @@ function Get-FleetFoundNamesJson {
         if ($FleetJson) {
             foreach ($m in [regex]::Matches($FleetJson, '"((?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)@(\d{1,5})"')) {
                 $keys[($m.Groups[1].Value + '@' + $m.Groups[2].Value)] = 1
-                if ($keys.Count -ge 300) { break }
             }
         }
     } catch {}
@@ -14052,7 +14057,7 @@ function Get-FleetFoundNamesJson {
     if (($null -eq $ns.Handle) -and ($pend.Count -gt 0) -and (($now - $ns.LastTry).TotalSeconds -gt 5)) {
         try {
             $ns.LastTry = $now
-            $batch = @($pend | Sort-Object { if ($_ -like '*@853') { 0 } else { 1 } } | Select-Object -First 10)
+            $batch = @($pend | Sort-Object { $(if ($ns.Cache.ContainsKey($_)) { 2 } else { 0 }) + $(if ($_ -like '*@853') { 0 } else { 1 }) } | Select-Object -First 10)
             $ps = [powershell]::Create()
             [void]$ps.AddScript({
                 param($items)
@@ -14101,7 +14106,7 @@ function Get-FleetFoundNamesJson {
                     if ($name -eq $ip -or $name.Length -gt 80) { $name = '' }
                     $out.Add($it + "`t" + $name)
                 }
-                ,$out.ToArray()
+                $out.ToArray()
             }).AddArgument($batch)
             $ns.Ps = $ps
             $ns.Started = $now
