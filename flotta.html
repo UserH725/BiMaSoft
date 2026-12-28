@@ -504,7 +504,7 @@
     <h2 id="ubLoginT">&#128274; Accesso riservato</h2>
     <div class="s" id="ubHint">Inserisci la password per vedere la flotta.</div>
     <input id="ubPwd" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password">
-    <input id="ubPin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="PIN di 6 cifre" aria-label="PIN ricevuto su Telegram" hidden>
+    <input id="ubPin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="PIN di 6 cifre" aria-label="PIN ricevuto per email" hidden>
     <button type="submit" id="ubGo" class="btn-action btn-blue">Entra</button>
     <div class="err" id="ubErr" role="alert"></div>
   </form>
@@ -558,11 +558,11 @@ var UBAUTH = (function () {
     try { var o = JSON.parse(sessionStorage.getItem(SK) || 'null'); if (o && o.t && o.e > Date.now() + 60000) { tok = o.t; exp = o.e; return true; } } catch (e) {}
     forget(); return false;
   }
-  // passo 1 = password, passo 2 = PIN ricevuto su Telegram (c = identificativo della richiesta)
+  // passo 1 = password, passo 2 = PIN ricevuto per email (c = identificativo della richiesta)
   function step(c) {
     cid = c || '';
     el('ubPwd').hidden = !!cid; el('ubPin').hidden = !cid; el('ubPwd').value = ''; el('ubPin').value = '';
-    el('ubHint').textContent = cid ? 'Ti ho inviato un PIN su Telegram: vale 5 minuti.' : 'Inserisci la password per vedere la flotta.';
+    el('ubHint').textContent = cid ? 'Ti ho inviato un PIN per email: vale 5 minuti.' : 'Inserisci la password per vedere la flotta.';
     setTimeout(function () { el(cid ? 'ubPin' : 'ubPwd').focus(); }, 30);
   }
   function showLogin(msg) {
@@ -583,7 +583,7 @@ var UBAUTH = (function () {
       if (e === 'password') { msg = 'Password non valida.'; }
       else if (e === 'locked') { msg = 'Troppi tentativi errati: riprova tra qualche minuto.'; }
       else if (e === 'attesa') { msg = 'PIN appena inviato: attendi un minuto e reinserisci la password.'; }
-      else if (e === 'telegram') { msg = 'Invio del PIN su Telegram non riuscito.'; }
+      else if (e === 'telegram') { msg = 'Invio del PIN per email non riuscito.'; }
       else if (e === 'pin') { msg = 'PIN errato. Tentativi rimasti: ' + j.left + '.'; }
       else if (e === 'scaduto') { msg = 'PIN scaduto o annullato: reinserisci la password.'; }
       if (e !== 'pin') { step(''); } else { el('ubPin').value = ''; el('ubPin').focus(); }
