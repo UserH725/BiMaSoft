@@ -594,7 +594,7 @@ var UBAUTH = (function () {
     });
   }
   function login(pwd) { return send(sha(SALE + pwd).then(function (hh) { return call('h=' + encodeURIComponent(hh)); })); }
-  function checkPin(pin) { return send(call('c=' + encodeURIComponent(cid) + '&n=' + encodeURIComponent(pin))); }
+  function checkPin(pin) { return send(call('cid=' + encodeURIComponent(cid) + '&n=' + encodeURIComponent(pin))); }
   // Dati: stessa risposta del proxy flotta (azione summary), incapsulata come faceva /api/fleet della dashboard locale
   function getSummary() {
     return fetch(URL_FLOTTA + '?a=web&k=' + encodeURIComponent(tok), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
