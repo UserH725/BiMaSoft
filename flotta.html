@@ -502,8 +502,9 @@
 <div id="ubLogin" role="dialog" aria-modal="true" aria-labelledby="ubLoginT">
   <form class="box" id="ubLoginForm" autocomplete="off">
     <h2 id="ubLoginT">&#128274; Accesso riservato</h2>
-    <div class="s">Inserisci la password per vedere la flotta.</div>
-    <input id="ubPwd" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password" required>
+    <div class="s" id="ubHint">Inserisci la password per vedere la flotta.</div>
+    <input id="ubPwd" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password">
+    <input id="ubPin" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="PIN di 6 cifre" aria-label="PIN ricevuto su Telegram" hidden>
     <button type="submit" id="ubGo" class="btn-action btn-blue">Entra</button>
     <div class="err" id="ubErr" role="alert"></div>
   </form>
@@ -544,7 +545,7 @@
    che la confronta con quella valida in questo minuto (Europe/Rome, +-1 minuto) e risponde con un gettone firmato (HMAC)
    a scadenza. I dati arrivano solo con un gettone valido. === */
 var UBAUTH = (function () {
-  var URL_FLOTTA = 'https://script.google.com/macros/s/AKfycbw7GtIp0JetbfHXgBJklPKxrH5hwgnowr5B5j5bzPSJGVM6sRcjz-J3bss7JdEVoY2T/exec', SALE = 'ubfleet-v1|', SK = 'ubfleet_tok', tok = '', exp = 0, onOk = null;
+  var URL_FLOTTA = 'https://script.google.com/macros/s/AKfycbw7GtIp0JetbfHXgBJklPKxrH5hwgnowr5B5j5bzPSJGVM6sRcjz-J3bss7JdEVoY2T/exec', SALE = 'ubfleet-v1|', SK = 'ubfleet_tok', tok = '', exp = 0, onOk = null, cid = '';
   var el = function (id) { return document.getElementById(id); };
   function hex(buf) { var a = new Uint8Array(buf), s = '', i; for (i = 0; i < a.length; i++) { s += (a[i] < 16 ? '0' : '') + a[i].toString(16); } return s; }
   function sha(s) {
@@ -557,27 +558,43 @@ var UBAUTH = (function () {
     try { var o = JSON.parse(sessionStorage.getItem(SK) || 'null'); if (o && o.t && o.e > Date.now() + 60000) { tok = o.t; exp = o.e; return true; } } catch (e) {}
     forget(); return false;
   }
+  // passo 1 = password, passo 2 = PIN ricevuto su Telegram (c = identificativo della richiesta)
+  function step(c) {
+    cid = c || '';
+    el('ubPwd').hidden = !!cid; el('ubPin').hidden = !cid; el('ubPwd').value = ''; el('ubPin').value = '';
+    el('ubHint').textContent = cid ? 'Ti ho inviato un PIN su Telegram: vale 5 minuti.' : 'Inserisci la password per vedere la flotta.';
+    setTimeout(function () { el(cid ? 'ubPin' : 'ubPwd').focus(); }, 30);
+  }
   function showLogin(msg) {
     document.body.classList.add('ub-locked'); el('ubLogin').classList.add('on');
-    el('ubErr').textContent = msg || ''; el('ubPwd').value = ''; setTimeout(function () { el('ubPwd').focus(); }, 30);
+    el('ubErr').textContent = msg || ''; step('');
   }
   function hideLogin() { el('ubLogin').classList.remove('on'); document.body.classList.remove('ub-locked'); }
   function ok() { return !!tok && exp > Date.now(); }
   function logout(msg) { forget(); showLogin(msg); }
-  function login(pwd) {
+  function call(q) { return fetch(URL_FLOTTA + '?a=web&' + q, { cache: 'no-store' }).then(function (r) { return r.json(); }); }
+  function send(req) {
     el('ubGo').disabled = true; el('ubErr').textContent = '';
-    return sha(SALE + pwd).then(function (hh) {
-      return fetch(URL_FLOTTA + '?a=web&h=' + encodeURIComponent(hh), { cache: 'no-store' }).then(function (r) { return r.json(); });
-    }).then(function (j) {
+    return req.then(function (j) {
       el('ubGo').disabled = false;
-      if (j && j.ok && j.tok) { tok = j.tok; exp = Number(j.exp) || (Date.now() + 3600000); save(); hideLogin(); if (onOk) { onOk(); } return; }
-      el('ubErr').textContent = (j && j.err === 'locked') ? 'Troppi tentativi errati: riprova tra qualche minuto.' : 'Password non valida.';
-      el('ubPwd').value = ''; el('ubPwd').focus();
+      if (j && j.ok && j.need === 'pin') { step(j.cid); return; }
+      if (j && j.ok && j.tok) { tok = j.tok; exp = Number(j.exp) || (Date.now() + 3600000); save(); step(''); hideLogin(); if (onOk) { onOk(); } return; }
+      var e = j && j.err, msg = 'Accesso non riuscito. Riprova.';
+      if (e === 'password') { msg = 'Password non valida.'; }
+      else if (e === 'locked') { msg = 'Troppi tentativi errati: riprova tra qualche minuto.'; }
+      else if (e === 'attesa') { msg = 'PIN appena inviato: attendi un minuto e reinserisci la password.'; }
+      else if (e === 'telegram') { msg = 'Invio del PIN su Telegram non riuscito.'; }
+      else if (e === 'pin') { msg = 'PIN errato. Tentativi rimasti: ' + j.left + '.'; }
+      else if (e === 'scaduto') { msg = 'PIN scaduto o annullato: reinserisci la password.'; }
+      if (e !== 'pin') { step(''); } else { el('ubPin').value = ''; el('ubPin').focus(); }
+      el('ubErr').textContent = msg;
     }).catch(function (e) {
       el('ubGo').disabled = false;
       el('ubErr').textContent = (e && e.message === 'crypto') ? 'Serve una connessione HTTPS (crittografia del browser non disponibile).' : 'Server non raggiungibile. Riprova.';
     });
   }
+  function login(pwd) { return send(sha(SALE + pwd).then(function (hh) { return call('h=' + encodeURIComponent(hh)); })); }
+  function checkPin(pin) { return send(call('c=' + encodeURIComponent(cid) + '&n=' + encodeURIComponent(pin))); }
   // Dati: stessa risposta del proxy flotta (azione summary), incapsulata come faceva /api/fleet della dashboard locale
   function getSummary() {
     return fetch(URL_FLOTTA + '?a=web&k=' + encodeURIComponent(tok), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
@@ -587,7 +604,7 @@ var UBAUTH = (function () {
   }
   function init(cb) {
     onOk = cb;
-    el('ubLoginForm').addEventListener('submit', function (ev) { ev.preventDefault(); var p = el('ubPwd').value.trim(); if (p) { login(p); } });
+    el('ubLoginForm').addEventListener('submit', function (ev) { ev.preventDefault(); var p = el(cid ? 'ubPin' : 'ubPwd').value.trim(); if (!p || el('ubGo').disabled) { return; } if (cid) { checkPin(p); } else { login(p); } });
     el('btnLogout').addEventListener('click', function () { logout(''); });
     if (restore()) { hideLogin(); cb(); } else { showLogin(''); }
   }
