@@ -61,7 +61,8 @@ exit
 title UNBOUND BUNKER CERBERO - (C) 2026 by Mauro Bigoni
 
 :: --- VERSION CHECK CLOUD ---
-set "LOCAL_VER=1177.9"
+set "LOCAL_VER=1178.0"
+:: [v1178.0] INTESTAZIONE: sotto la versione della Dashboard nuova riga con la versione di AdGuard Home (locale, cloud, stato del servizio); se il servizio non esiste la riga non compare.
 :: [v1177.9] ADGUARD HOME: nelle notifiche di avvio e del report biorario versione installata, versione online (release GitHub) e stato del servizio; se il servizio non esiste la riga non compare (:CHECK_AGH).
 :: [v1177.8] REPORT BIORARIO: periodo scritto come dalle ore HH:mm del dd.MM alle ore HH:mm del dd.MM; etichette Download/Upload nel periodo e dall'ultima accensione.
 :: [v1177.7] REPORT BIORARIO: aggiunte come ultime 4 righe i dati scambiati in Download e Upload, nelle ultime 2 ore e dall'ultima accensione con indicazione del periodo (dalle HH:mm alle HH:mm e data/ora di accensione) (schede di rete fisiche; finestra = differenza dal report precedente, baseline in net_counters_report.json aggiornata solo a invio riuscito; dopo un riavvio i contatori ripartono da zero).
@@ -1126,6 +1127,9 @@ if exist "!DVER_TMP2!" (
     del /f /q "!DVER_TMP2!" >nul 2>&1
 )
 if "!DASH_CLOUD_VER!"=="" set "DASH_CLOUD_VER=N/A"
+
+:: --- VERSIONE ADGUARD HOME per l'intestazione (vedi :CHECK_AGH)
+call :CHECK_AGH
 
 :: [DASHBOARD RESTART HELPER] Genera un BAT standalone per riavviare la sola
 :: Dashboard Live senza rieseguire l'intera procedura di avvio del Bunker.
@@ -4267,6 +4271,7 @@ echo  Versione UNBOUND      locale: !UB_LOCAL_VER! - Cloud: !UB_CLOUD_VER! *** M
 echo  Versione BAT          locale: !LOCAL_VER! - Cloud: !CLOUD_VER! *** Cache record rrset-cache-size: !RRSET_CACHE! - Outgoing-range: !OUT_RANGE! - Num-queries-per-thread: !NUM_Q_THREAD!
 echo  Versione SERVICE.CONF locale: !LOCAL_SVC_VER! - Cloud: !SVC_VER! *** Key-cache: !KEY_CACHE! - Neg-cache: !NEG_CACHE! - Infra-hosts: !INFRA_HOSTS! - Tcp in/out: !INCOMING_TCP!/!OUTGOING_TCP!
 echo  Versione DASHBOARD    locale: !DASH_LOCAL_VER! - Cloud: !DASH_CLOUD_VER! *** MinWorkingSet !MIN_WS! bytes - MaxWorkingSet !MAX_WS! bytes
+if defined AGH_LOC echo  Versione ADGUARD HOME locale: !AGH_LOC! - Cloud: !AGH_CLD! *** Servizio: !AGH_RUN!
 echo  FORWARDER ATTIVI (!FWD_COUNT!): !FWD_LIST!
 echo ======================================================================================================================================================
 echo  PROGRESSO: [%BARRA%] %P_VAL%%%
@@ -5986,8 +5991,11 @@ exit /b 0
 :CHECK_AGH
 set "AGH_LINE="
 set "AGH_UPD="
+set "AGH_LOC="
+set "AGH_CLD="
+set "AGH_RUN="
 set "AGH_TMP=%TEMP%\ub_agh_%RANDOM%.txt"
-powershell -NoProfile -Command "$s = Get-CimInstance Win32_Service -Filter 'Name=''AdGuardHome''' -ErrorAction SilentlyContinue; if (-not $s) { exit 0 }; $loc = 'N/A'; $cld = 'N/A'; try { if ($s.PathName -match '^\s*\x22([^\x22]+)\x22' -or $s.PathName -match '^(.*?\.exe)') { $out = (& $matches[1] --version 2>&1 | Out-String); if ($out -match 'version\s+v?(\d+\.\d+\.\d+)') { $loc = $matches[1] } } } catch {}; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest' -TimeoutSec 10; if ($r.tag_name -match '(\d+\.\d+\.\d+)') { $cld = $matches[1] } } catch {}; $run = 'fermo'; if ($s.State -eq 'Running') { $run = 'in esecuzione' }; 'AGH_LINE=Locale v' + $loc + '/Cloud v' + $cld + ' (' + $run + ')'; if ($loc -ne 'N/A' -and $cld -ne 'N/A' -and [version]$cld -gt [version]$loc) { 'AGH_UPD=v' + $loc + ' -> v' + $cld }" > "%AGH_TMP%" 2>nul
+powershell -NoProfile -Command "$s = Get-CimInstance Win32_Service -Filter 'Name=''AdGuardHome''' -ErrorAction SilentlyContinue; if (-not $s) { exit 0 }; $loc = 'N/A'; $cld = 'N/A'; try { if ($s.PathName -match '^\s*\x22([^\x22]+)\x22' -or $s.PathName -match '^(.*?\.exe)') { $out = (& $matches[1] --version 2>&1 | Out-String); if ($out -match 'version\s+v?(\d+\.\d+\.\d+)') { $loc = $matches[1] } } } catch {}; try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest' -TimeoutSec 10; if ($r.tag_name -match '(\d+\.\d+\.\d+)') { $cld = $matches[1] } } catch {}; $run = 'fermo'; if ($s.State -eq 'Running') { $run = 'in esecuzione' }; 'AGH_LOC=' + $loc; 'AGH_CLD=' + $cld; 'AGH_RUN=' + $run; 'AGH_LINE=Locale v' + $loc + '/Cloud v' + $cld + ' (' + $run + ')'; if ($loc -ne 'N/A' -and $cld -ne 'N/A' -and [version]$cld -gt [version]$loc) { 'AGH_UPD=v' + $loc + ' -> v' + $cld }" > "%AGH_TMP%" 2>nul
 if exist "%AGH_TMP%" for /f "usebackq tokens=1* delims==" %%A in ("%AGH_TMP%") do set "%%A=%%B"
 if exist "%AGH_TMP%" del /f /q "%AGH_TMP%" >nul 2>&1
 exit /b 0
