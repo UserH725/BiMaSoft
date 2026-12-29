@@ -1322,10 +1322,12 @@ $script:CloudVersionsCacheTime   = [DateTime]::MinValue
 $script:CloudVersionsCacheTtlSec = 1800
 $script:UnboundLocalVerCache     = $null
 $script:DashboardLocalVerCache   = $null
+$script:AghVersionsCache         = $null
+$script:AghVersionsCacheTime     = [DateTime]::MinValue
 
 function Get-BunkerVersions {
     param([switch]$Force)
-    $result = [ordered]@{ unbound_local = "N/D"; unbound_cloud = "N/D"; conf_local = "N/D"; conf_cloud = "N/D"; bat_local = "N/D"; bat_cloud = "N/D"; dash_local = "N/D"; dash_cloud = "N/D" }
+    $result = [ordered]@{ unbound_local = "N/D"; unbound_cloud = "N/D"; conf_local = "N/D"; conf_cloud = "N/D"; bat_local = "N/D"; bat_cloud = "N/D"; dash_local = "N/D"; dash_cloud = "N/D"; agh_presente = $false; agh_local = "N/D"; agh_cloud = "N/D" }
 
     if (-not $script:UnboundLocalVerCache) {
         $ubExe = Join-Path $UbDir "unbound.exe"
@@ -1386,6 +1388,36 @@ function Get-BunkerVersions {
         } catch {}
         $script:CloudVersionsCacheTime = Get-Date
     }
+
+    # AdGuard Home: stessa cadenza delle versioni cloud (30 minuti o richiesta forzata).
+    # La versione locale non ha cache indefinita perche' AdGuard si aggiorna da solo,
+    # senza riavviare la dashboard. Se il servizio non esiste la riga non compare.
+    if ($Force -or (-not $script:AghVersionsCache) -or ((Get-Date) - $script:AghVersionsCacheTime).TotalSeconds -ge $script:CloudVersionsCacheTtlSec) {
+        $agh = @{ presente = $false; local = "N/D"; cloud = "N/D" }
+        if ($script:AghVersionsCache) { $agh.cloud = $script:AghVersionsCache.cloud }
+        try {
+            $svc = Get-CimInstance Win32_Service -Filter "Name='AdGuardHome'" -ErrorAction Stop
+            if ($svc) {
+                $agh.presente = $true
+                try {
+                    if ($svc.PathName -match '^\s*"([^"]+)"' -or $svc.PathName -match '^(.*?\.exe)') {
+                        $out = (& $matches[1] --version 2>&1 | Out-String)
+                        if ($out -match 'version\s+v?([0-9]+\.[0-9]+\.[0-9]+)') { $agh.local = $matches[1] }
+                    }
+                } catch {}
+                try {
+                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+                    $rel = (Invoke-WebRequest -Uri 'https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/latest' -UseBasicParsing -TimeoutSec 2).Content | ConvertFrom-Json
+                    if ($rel.tag_name -match '([0-9]+\.[0-9]+\.[0-9]+)') { $agh.cloud = $matches[1] }
+                } catch {}
+            }
+        } catch {}
+        $script:AghVersionsCache     = $agh
+        $script:AghVersionsCacheTime = Get-Date
+    }
+    $result.agh_presente = $script:AghVersionsCache.presente
+    $result.agh_local    = $script:AghVersionsCache.local
+    $result.agh_cloud    = $script:AghVersionsCache.cloud
 
     $result.unbound_cloud = $script:CloudVersionsCache.unbound_cloud
     $result.conf_cloud    = $script:CloudVersionsCache.conf_cloud
@@ -6681,7 +6713,7 @@ $HtmlPageLight = @'
 <div class="wrap">
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.6 - by Mauro Bigoni</h1>
     <div class="sub" id="sub">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -8298,7 +8330,7 @@ $HtmlPage = @'
 <html lang="it">
 <head>
 <meta charset="UTF-8">
-<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</title>
+<title>UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.6 - by Mauro Bigoni</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Cpath fill=%27%234fb3ff%27 d=%27M16 1.5 3.5 6.5v9c0 8 5.2 13.6 12.5 15 7.3-1.4 12.5-7 12.5-15v-9z%27/%3E%3Cpath fill=%27none%27 stroke=%27%230a0e14%27 stroke-width=%273%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27 d=%27M10.5 16.5l4 4 7.5-8.5%27/%3E%3C/svg%3E">
 <style>
   /* =====================================================================
@@ -9207,7 +9239,7 @@ $HtmlPage = @'
 
 <div class="header-container">
   <div>
-    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.5 - by Mauro Bigoni</h1>
+    <h1>&#128737; UNBOUND BUNKER CERBERO - DASHBOARD LIVE Versione 1173.6 - by Mauro Bigoni</h1>
     <div class="sub" id="subheader">Connessione al Bunker in corso...</div>
   </div>
   <div class="clock-box">
@@ -11316,6 +11348,13 @@ async function refresh(forceVersions) {
         <span class="muted" style="font-size:0.8em;">(Cloud: v${v.dash_cloud || 'N/D'})</span>
         ${getVerBadge(v.dash_local, v.dash_cloud)}
       </div>
+      ${v.agh_presente ? `
+      <div class="stat-ver">
+        <span style="color:var(--dim); font-weight:bold;">&#128737;&#65039; AdGuard Home:</span>
+        <span style="color:#ffffff; font-weight:bold;">v${v.agh_local || 'N/D'}</span>
+        <span class="muted" style="font-size:0.8em;">(Cloud: v${v.agh_cloud || 'N/D'})</span>
+        ${getVerBadge(v.agh_local, v.agh_local === 'N/D' ? 'N/D' : v.agh_cloud)}
+      </div>` : ''}
     `;
 
     const qTot = (d.statistiche_live && d.statistiche_live.base) ? d.statistiche_live.base.query_totali : 0;
@@ -12607,29 +12646,6 @@ $HtmlFleet = @'
   .stv.ok { color: var(--green); background: rgba(61,220,132,.14); border: 1px solid rgba(61,220,132,.55); }
   .stv.ko { color: var(--red); background: rgba(255,92,92,.14); border: 1px solid rgba(255,92,92,.6); }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  /* --- Upstream: tutta la tabella entro la larghezza della pagina, intestazione fissa --- */
-  .ups-leg { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 10px; font-size: 12.5px; color: var(--dim); }
-  .ups-leg .g { color: var(--green); } .ups-leg .r { color: var(--red); } .ups-leg .a { color: var(--amber); }
-  .ups-wrap { max-height: 75vh; overflow: auto; }
-  table.ups { table-layout: fixed; width: 100%; }
-  .ups col.c-st { width: 44px; } .ups col.c-up { width: 230px; }
-  .ups th, .ups td { padding: 7px 8px; white-space: normal; overflow-wrap: anywhere; }
-  .ups td.num { min-width: 0; white-space: nowrap; }
-  .ups th.st, .ups td.st { width: 44px; min-width: 44px; max-width: 44px; padding-left: 4px; padding-right: 4px; }
-  .ups th:nth-child(2), .ups td:nth-child(2) { left: 44px; min-width: 0; }
-  .ups thead th { position: sticky; top: 0; z-index: 2; }
-  .ups thead th:nth-child(-n+2) { z-index: 3; }
-  .ups td .un { display: block; font-family: var(--font-ui); font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.3; }
-  .ups td .un.nn { font-weight: 400; font-style: italic; color: var(--dim); }
-  .ups td .ip { display: block; margin-top: 1px; font-size: 11.5px; font-weight: 400; color: var(--dim); line-height: 1.3; }
-  .ups .lbar { min-width: 0; }
-  .ups .stv { width: 22px; height: 22px; font-size: 13px; }
-  .ups .pcb { all: unset; cursor: pointer; display: inline-block; border-radius: 6px; padding: 3px 6px; text-decoration: underline dotted; text-underline-offset: 3px; }
-  .ups .pcb:hover { color: var(--text); background: rgba(255,255,255,.07); }
-  .ups .pcb:focus-visible { outline: 2px solid var(--accent); }
-  .ups .pcb[aria-pressed="true"] { color: var(--green); background: rgba(61,220,132,.14); font-weight: 700; text-decoration: none; }
-  .ups tbody tr.pick td { box-shadow: inset 0 2px 0 var(--green), inset 0 -2px 0 var(--green); }
-  .ups tbody tr.pick td.pk { background: rgba(61,220,132,.2); }
 </style>
 </head>
 <body>
@@ -13012,33 +13028,6 @@ var UBHL = (function () {
     return s + '</tbody></table></div>';
   }
 
-  var upsSel = null;   // PC scelto nella tabella upstream
-  function upsPick(scroll) {
-    var w = document.querySelector('.ups-wrap'); if (!w) { return; }
-    w.querySelectorAll('.pick, .pk').forEach(function (e) { e.classList.remove('pick', 'pk'); });
-    var col = -1;
-    w.querySelectorAll('.pcb').forEach(function (b, i) { var on = b.textContent === upsSel; b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (on) { col = i; } });
-    if (col < 0) { return; }
-    var rows = w.querySelectorAll('tbody tr');
-    for (var i = 0; i < rows.length; i++) {
-      var c = rows[i].children[col + 2];
-      if (c && c.getAttribute('data-min')) {
-        rows[i].classList.add('pick'); c.classList.add('pk');
-        if (scroll) {
-          var top = rows[i].getBoundingClientRect().top - w.getBoundingClientRect().top + w.scrollTop - w.querySelector('thead').offsetHeight;
-          w.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-        }
-        return;
-      }
-    }
-  }
-
-  function upsCount(d) {   // numero di upstream distinti (IP@porta) tra tutti i PC: le righe della tabella
-    var seen = {};
-    (d.pcs || []).forEach(function (p) { for (var k in (p.ua || {})) { seen[k] = 1; } });
-    return Object.keys(seen).length;
-  }
-
   function upsTable(d) {
     // Righe = upstream (resolver) dal piu' veloce al piu' lento, colonne = Stato + PC + media di flotta.
     var pcsL = d.pcs || [], ips = {}, any = false;
@@ -13076,12 +13065,12 @@ var UBHL = (function () {
       var ok = okN > 0;
       return { ok: ok, tip: (ok ? 'Risponde: risposte ricevute su ' + okN + ' PC su ' + tot : 'NON risponde: nessun PC riceve risposte (latenza assente o oltre ' + grp(UP_DOWN_MS) + ' ms)') + (inf.t ? ' - ' + inf.t : '') };
     }
-    var s = '<div class="tw ups-wrap"><table class="ups" style="min-width:' + (274 + (pcsL.length + 1) * 72) + 'px"><colgroup><col class="c-st"><col class="c-up">' + new Array(pcsL.length + 2).join('<col>') + '</colgroup><thead><tr><th class="st" title="Verde = il server risponde; rosso = nessun PC riceve risposte">Stato</th><th>Upstream</th>' + pcsL.map(function (p) { return '<th class="num"><button type="button" class="pcb" aria-pressed="false" title="Vai al resolver pi\u00f9 veloce di questo PC">' + esc(p.pc) + '</button></th>'; }).join('') + '<th class="num gs">Media flotta</th></tr></thead><tbody>';
+    var s = '<div class="tw"><table class="ups"><thead><tr><th class="st" title="Verde = il server risponde; rosso = nessun PC riceve risposte">Stato</th><th>Upstream</th>' + pcsL.map(function (p) { return '<th class="num">' + esc(p.pc) + '</th>'; }).join('') + '<th class="num gs">Media flotta</th></tr></thead><tbody>';
     names.forEach(function (n) {
       var inf = infoOf(n), st = stateOf(n, inf), nm = inf.n;
       s += '<tr><td class="st" title="' + esc(st.tip) + '"><span class="stv ' + (st.ok ? 'ok' : 'ko') + '">' + (st.ok ? '&#10003;' : '&#10007;') + '</span><span class="vh">' + esc(n) + '</span></td>' +
-           '<td class="mono" title="' + esc(n + (nm ? ' - ' + nm : '') + (inf.t ? ' (' + inf.t + ')' : '')) + '">' +
-           (nm ? '<span class="un">' + esc(nm) + '</span>' : '<span class="un nn">' + (inf.l || 'nome non rilevato') + '</span>') + '<span class="ip">' + esc(n.replace(/@853$/, '')) + '</span></td>';
+           '<td class="mono" title="' + esc(n + (nm ? ' - ' + nm : '') + (inf.t ? ' (' + inf.t + ')' : '')) + '"><span class="big">' + esc(n) + '</span>' +
+           (nm ? '<span class="sm rn">' + esc(nm) + '</span>' : '<span class="sm rn nn">' + inf.l + '</span>') + '</td>';
       pcsL.forEach(function (p) {
         var U = p.ua;
         if (!U) { s += '<td class="num dim" title="nessun dato">-</td>'; return; }
@@ -13091,7 +13080,7 @@ var UBHL = (function () {
         var slow = others.length && x.r >= UP_SLOW_MIN && x.r >= UP_SLOW_FACTOR * median(others);
         var warn = slow || (x.t >= UP_TO_ALERT);
         var cls = warn ? 'mid' : (best[p.pc] === n ? 'best' : '');
-        s += '<td class="num ' + cls + '"' + (Object.keys(U).sort(function (a, b) { return U[a].r - U[b].r; })[0] === n ? ' data-min="1"' : '') + ' title="' + x.n + ' report; timeout: ' + x.t + '"><span class="big">' + grp(x.r) + ' ms</span>' +
+        s += '<td class="num ' + cls + '" title="' + x.n + ' report; timeout: ' + x.t + '"><span class="big">' + grp(x.r) + ' ms</span>' +
              (x.t > 0 ? '<span class="sm to">' + grp(x.t) + ' timeout</span>' : '') + bar(Number(x.r)) + '</td>';
       });
       s += '<td class="num avg gs"><span class="big">' + grp(Math.round(avg[n])) + ' ms</span>' + bar(avg[n]) + '</td></tr>';
@@ -13110,11 +13099,11 @@ var UBHL = (function () {
     ALG.forEach(function (a) {
       var tot = 0, ok = 0;
       dot.forEach(function (r) { var v = (r.r || {})[a[0]]; if (v && v !== 'nd') { tot++; if (v === 'ok') { ok++; } } });
-      parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' indirizzi');
+      parts.push('<b>' + esc(a[1]) + '</b>: ' + ok + ' su ' + tot + ' resolver');
     });
     var t13 = 0, t13n = 0;
     dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
-    parts.push('<b>TLS 1.3</b>: ' + t13 + ' su ' + t13n + ' indirizzi');
+    parts.push('<b>TLS 1.3</b>: ' + t13 + ' su ' + t13n + ' resolver');
     var s = '<b>Responso:</b> ' + parts.join(' &middot; ');
     if (loc) {
       var bk = ALG.map(function (a) { var v = (loc.r || {})[a[0]], t = ALG_V[v] || ALG_V.nd; return esc(a[1]) + ' ' + t[0]; });
@@ -13124,7 +13113,7 @@ var UBHL = (function () {
   }
   function algoHtml() {
     if (!algoData || !algoData.rows) {
-      return '<div class="dim">' + (algoErr ? 'Test non riuscito: ' + esc(algoErr) : (algoRun ? 'Test in corso (con molti indirizzi puo\' richiedere alcuni minuti)...' : 'In attesa del primo test...')) + '</div>';
+      return '<div class="dim">' + (algoErr ? 'Test non riuscito: ' + esc(algoErr) : (algoRun ? 'Test in corso (qualche decina di secondi)...' : 'In attesa del primo test...')) + '</div>';
     }
     var rows = algoData.rows;
     var s = '<div class="sub" style="margin-bottom:8px">' + algoSummary(rows) + '</div>';
@@ -13609,7 +13598,7 @@ var UBHL = (function () {
       dot.forEach(function (r) { if (r.tls13 === 'ok' || r.tls13 === 'no') { t13n++; if (r.tls13 === 'ok') { t13++; } } });
       if (t13n && t13 < t13n && worst === 'ok') { worst = 'mid'; }
       parts.push('TLS 1.3 ' + t13 + '/' + t13n);
-      add('Algoritmi DNSSEC e TLS 1.3', worst, parts.join(' - ') + ' (indirizzi che li supportano)');
+      add('Algoritmi DNSSEC e TLS 1.3', worst, parts.join(' - ') + ' (resolver che li supportano)');
     })();
     var anyBad = grave.length > 0 || chk.some(function (c) { return c.s === 'bad'; }), anyMid = chk.some(function (c) { return c.s === 'mid'; });
     var o = anyBad ? 'bad' : 'ok';   // senza situazioni gravi lo stato generale e' sempre verde
@@ -13756,7 +13745,7 @@ var UBHL = (function () {
     s += '<div class="card"><div class="hd"><span>Tipi di query</span><span class="note">A e AAAA sono il traffico normale; molti PTR indicano risoluzioni inverse o scansioni</span></div>' + tqCard(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Ambiente dei PC</span><span class="note">ultimo report; il minimo/massimo dei 30 giorni e\' nel suggerimento al passaggio del mouse</span></div>' + envTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Liste RPZ: eta\' e dimensione</span><span class="note">eta\' = tempo dall\'ultimo cambiamento reale del file; rosso = piu\' piccola degli altri PC, giallo = ferma piu\' a lungo</span></div>' + listsTable(d) + '</div>';
-    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">' + upsCount(d) + ' server &middot; media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento</span></div><div class="ups-leg"><span><b class="g">&#10003;</b> risponde</span><span><b class="r">&#10007;</b> nessun PC riceve risposte</span><span><b class="g">verde</b> il pi&ugrave; veloce su quel PC</span><span><b class="a">giallo</b> molto pi&ugrave; lento o molti timeout</span><span>barra proporzionale alla latenza</span><span>clic sul nome di un PC: va al suo resolver pi&ugrave; veloce</span></div>' + upsTable(d) + '</div>';
+    s += '<div class="card"><div class="hd"><span>Upstream DNS: latenza media</span><span class="note">media dei report su 30 giorni, dal pi&ugrave; veloce al pi&ugrave; lento; &#10003; verde = il server risponde, &#10007; rosso = nessun PC riceve risposte; il nome arriva da service.conf di questo PC o dall\'elenco dei server radice e gTLD (.com/.net) contattati in ricorsione; verde = l\'upstream pi&ugrave; veloce su quel PC; giallo = molto pi&ugrave; lento degli altri upstream dello stesso PC o con molti timeout; la barra &egrave; proporzionale alla latenza</span></div>' + upsTable(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Algoritmi DNSSEC dei resolver</span><span class="note" id="algoNote"></span><button type="button" class="ackbtn" id="btnAlgo">Rifai il test</button></div><div id="algoBox">' + algoHtml() + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Eventi dei PC</span><span class="note">contatori degli ultimi 30 giorni; zone e abuse.ch inviano un evento solo se una lista cambia o il download fallisce</span></div>' + evCounters(d) + '</div>';
     var evOpts = '<option value="*">Tutti i PC</option>' + pcs.map(function (p) { return '<option value="' + esc(p.pc) + '">' + esc(p.pc) + '</option>'; }).join('');
@@ -13766,9 +13755,8 @@ var UBHL = (function () {
     s += '<div class="card"><div class="hd"><span>Quando lavorano i PC</span><span><select id="selPc">' + opts + '</select></span></div><div id="hwBox">' + hourMap(d) + '</div></div>';
     s += '<div class="card"><div class="hd"><span>Blocchi per lista RPZ</span><span class="note">somma di tutti i PC, 30 giorni</span></div>' + chartLists(d) + '</div>';
     s += '<div class="card"><div class="hd"><span>Bloccate per PC e giorno</span><span class="note">cella tratteggiata = nessun report</span></div>' + heatmap(d) + '</div>';
-    var oldW = document.querySelector('.ups-wrap'), oldTop = oldW ? oldW.scrollTop : 0; var tmpL = document.createElement('div'), hostL = $('app'); tmpL.innerHTML = s; hostL.textContent = '';
+    var tmpL = document.createElement('div'), hostL = $('app'); tmpL.innerHTML = s; hostL.textContent = '';
     layoutApp(tmpL, nImp).forEach(function (nd) { hostL.appendChild(nd); });
-    var newW = document.querySelector('.ups-wrap'); if (newW) { newW.scrollTop = oldTop; upsPick(false); }
     algoPaint();
     var sel = $('selPc');
     if (sel) {
@@ -13843,7 +13831,6 @@ var UBHL = (function () {
     else { return; }
     if (lastData) { render(lastData, lastAge); }
   });
-  $('app').addEventListener('click', function (ev) { var pb = ev.target.closest ? ev.target.closest('.pcb') : null; if (pb) { upsSel = (upsSel === pb.textContent) ? null : pb.textContent; upsPick(true); } });
   $('app').addEventListener('click', function (ev) { var t = ev.target; if (t && t.id === 'btnAlgo' && !algoRun) { algoRun = true; algoPaint(); loadAlgo(true); } });
   $('app').addEventListener('click', function (ev) {
     var eb = ev.target && ev.target.closest ? ev.target.closest('[data-ev]') : null; if (!eb) { return; }
@@ -14042,6 +14029,7 @@ function Get-FleetFoundNamesJson {
         if ($FleetJson) {
             foreach ($m in [regex]::Matches($FleetJson, '"((?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)@(\d{1,5})"')) {
                 $keys[($m.Groups[1].Value + '@' + $m.Groups[2].Value)] = 1
+                if ($keys.Count -ge 300) { break }
             }
         }
     } catch {}
@@ -14057,7 +14045,7 @@ function Get-FleetFoundNamesJson {
     if (($null -eq $ns.Handle) -and ($pend.Count -gt 0) -and (($now - $ns.LastTry).TotalSeconds -gt 5)) {
         try {
             $ns.LastTry = $now
-            $batch = @($pend | Sort-Object { $(if ($ns.Cache.ContainsKey($_)) { 2 } else { 0 }) + $(if ($_ -like '*@853') { 0 } else { 1 }) } | Select-Object -First 10)
+            $batch = @($pend | Sort-Object { if ($_ -like '*@853') { 0 } else { 1 } } | Select-Object -First 10)
             $ps = [powershell]::Create()
             [void]$ps.AddScript({
                 param($items)
@@ -14106,7 +14094,7 @@ function Get-FleetFoundNamesJson {
                     if ($name -eq $ip -or $name.Length -gt 80) { $name = '' }
                     $out.Add($it + "`t" + $name)
                 }
-                $out.ToArray()
+                ,$out.ToArray()
             }).AddArgument($batch)
             $ns.Ps = $ps
             $ns.Started = $now
@@ -14446,10 +14434,8 @@ $script:AlgoWorker = {
         return $row
     }
 
-    # Resolver di service.conf (stessa lettura dell'Upstream Radar): TUTTI gli indirizzi IPv4 e IPv6, nell'ordine del file.
-    # Si scartano solo i doppioni esatti (stesso IP, porta e nome TLS).
+    # Resolver di service.conf (stessa lettura dell'Upstream Radar): uno per fornitore, IPv4 preferito
     $groups = New-Object 'System.Collections.Generic.List[object]'
-    $seen = @{}
     $lastName = ''
     foreach ($ln in (Get-Content -LiteralPath $svcConf -ErrorAction Stop)) {
         $tr = $ln.Trim()
@@ -14458,11 +14444,10 @@ $script:AlgoWorker = {
         elseif ($tr -match 'forward-addr:\s*(\S+?)@(\d+)(?:#(\S+))?') {
             $ip = $matches[1]; $port = [int]$matches[2]; $sni = $matches[3]
             $key = $lastName; if (-not $key) { $key = $sni }; if (-not $key) { $key = $ip }
-            $uid = "$ip|$port|$sni"
-            if (-not $seen.ContainsKey($uid)) {
-                $seen[$uid] = $true
-                $groups.Add(@{ key = $key; ip = $ip; port = $port; sni = $sni })
-            }
+            $g = $null
+            foreach ($x in $groups) { if ($x.key -eq $key) { $g = $x; break } }
+            if ($null -eq $g) { $groups.Add(@{ key = $key; ip = $ip; port = $port; sni = $sni }) }
+            elseif ($g.ip.Contains(':') -and -not $ip.Contains(':')) { $g.ip = $ip; $g.port = $port; $g.sni = $sni }
         }
     }
 
@@ -14495,7 +14480,7 @@ function Get-AlgoResponseJson {
             }
             try { $st.Ps.Dispose() } catch {}
             $st.Ps = $null; $st.Handle = $null
-        } elseif (($now - $st.Started).TotalSeconds -gt 900) {
+        } elseif (($now - $st.Started).TotalSeconds -gt 240) {
             try { [void]$st.Ps.BeginStop($null, $null) } catch {}
             $st.Ps = $null; $st.Handle = $null; $st.Err = 'timeout del test'
         }
