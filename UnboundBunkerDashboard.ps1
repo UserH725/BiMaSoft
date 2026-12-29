@@ -1459,9 +1459,23 @@ function Get-LiveRcodeFeed {
     if ($lines -and $lines.Count -gt 0) {
         try {
             $currentUpstream = $zap
+            # Post-quantum: per ogni thread/dominio si ricorda quale upstream ha risposto (ip#porta)
+            $thrName = @{}
+            $domUp   = @{}
+            $ubSsl   = [string](Get-UnboundOpenSsl)
+            $cliPq   = $null
+            if ($ubSsl -match '^(\d+)\.(\d+)') { $cliPq = ([version]"$($matches[1]).$($matches[2])" -ge [version]'3.5') }
             
             foreach ($ln in $lines) {
-                if ($ln -match 'info:\s+sending query to\s+([0-9a-fA-F.:]+)(?:@\d+)?') {
+                $th = ''
+                if ($ln -match '\[(\d+:\w+)\]') { $th = $matches[1] }
+                if ($ln -match 'info:\s+response for\s+(\S+)\s+(\S+)\s+IN') {
+                    $thrName[$th] = "$($matches[1].TrimEnd('.'))|$($matches[2])"
+                }
+                elseif ($ln -match 'info:\s+reply from\s+<[^>]*>\s+([0-9a-fA-F.:]+)#(\d+)') {
+                    if ($thrName[$th]) { $domUp[$thrName[$th]] = @{ ip = $matches[1]; port = $matches[2] } }
+                }
+                elseif ($ln -match 'info:\s+sending query to\s+([0-9a-fA-F.:]+)(?:@\d+)?') {
                     $ip = $matches[1]
                     $currentUpstream = switch -Wildcard ($ip) {
                         "*194.242.2.2*"      { "$globe Mullvad ($ip)" }
@@ -1479,11 +1493,48 @@ function Get-LiveRcodeFeed {
                     }
                 }
                 elseif ($ln -match '(\d{2}:\d{2}:\d{2}).*?\s+info:\s+\S+\s+(\S+)\s+\S+\s+IN\s+(NOERROR|NXDOMAIN|SERVFAIL|REFUSED|FORMERR)') {
+                    $ora = $matches[1]; $dom = $matches[2].TrimEnd('.'); $rc = $matches[3].ToUpper()
+                    $res = $currentUpstream
+                    # flag cache del log-replies: 1 = dalla cache, 0 = risolta in rete
+                    $cf = $null; $qt = ''
+                    if ($ln -match '\s(\S+)\s+IN\s+[A-Z]+\s+[0-9.]+\s+([01])\s+\d+') { $qt = $matches[1]; $cf = $matches[2] }
+                    $pq = 'nd'; $pqInfo = 'Upstream non rilevato nel log'
+                    if ($cf -eq '1' -or ($null -eq $cf -and $res -eq $zap)) {
+                        $res = $zap; $pq = 'cache'; $pqInfo = 'Risposta dalla cache: nessuna connessione upstream per questa richiesta'
+                    } else {
+                        $up = $domUp["$dom|$qt"]
+                        if ($up) {
+                            if ($res -eq $zap) { $res = "$globe Upstream ($($up.ip))" }
+                            $ti  = $script:TlsInfoStore[('{0}:{1}' -f $up.ip, $up.port)]
+                            $ver = ''
+                            if ($ti -and $ti.tls_ver -and $ti.tls_ver -ne 'N/D') { $ver = [string]$ti.tls_ver }
+                            if ($up.port -eq '53') {
+                                $pq = 'chiaro'; $pqInfo = "NON cifrata: inviata a $($up.ip) sulla porta 53"
+                            } elseif ($ver -eq 'TLS 1.3' -and $ti.tls_pq -eq 'si' -and $cliPq) {
+                                $pq = 'si'; $pqInfo = "Cifrata con TLS 1.3 e scambio chiavi post-quantum $($ti.tls_pqg) (dedotto: $($up.ip))"
+                            } elseif ($ver) {
+                                $pq = $ver
+                                if ($ver -ne 'TLS 1.3') { $why = "$ver non prevede il post-quantum" }
+                                elseif ($ti.tls_pq -eq 'no') { $why = 'il server non supporta il post-quantum' }
+                                elseif ($cliPq -eq $false) { $why = "Unbound usa OpenSSL $ubSsl, serve la 3.5" }
+                                else { $why = 'post-quantum non verificabile' }
+                                $pqInfo = "Cifrata con $ver verso $($up.ip), senza conferma post-quantum: $why"
+                            } elseif ($up.port -eq '853') {
+                                $pq = 'tls'; $pqInfo = "Cifrata (DNS-over-TLS) verso $($up.ip); versione TLS non ancora rilevata"
+                            } else {
+                                $pqInfo = "$($up.ip) porta $($up.port): cifratura non determinabile"
+                            }
+                        } elseif ($res -eq $zap) {
+                            $res = "$globe Upstream (non rilevato)"
+                        }
+                    }
                     $feed += @{
-                        orario   = $matches[1]
-                        dominio  = $matches[2].TrimEnd('.')
-                        rcode    = $matches[3].ToUpper()
-                        resolver = $currentUpstream
+                        orario   = $ora
+                        dominio  = $dom
+                        rcode    = $rc
+                        resolver = $res
+                        pq       = $pq
+                        pq_info  = $pqInfo
                     }
                     $currentUpstream = $zap
                 }
@@ -1498,6 +1549,8 @@ function Get-LiveRcodeFeed {
                         rcode     = $rcodeMap
                         resolver  = "$shield Scudo RPZ"
                         rpz_lista = $rLista
+                        pq        = 'rpz'
+                        pq_info   = 'Bloccata localmente: nessuna richiesta uscita in rete'
                     }
                 }
             }
@@ -9046,6 +9099,8 @@ $HtmlPage = @'
   
   .live-log-track { display: flex; flex-direction: column; }
   .live-log-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; padding: 2px 6px; transition: background 0.15s; }
+  .pq-tls  { color: var(--accent); border-color: var(--accent); }
+  .live-log-pq { display: inline-block; min-width: 11em; text-align: center; margin-right: 6px; }
   .live-log-line:hover { background: rgba(255,255,255,0.03); }
   .live-log-num { display: inline-block; min-width: 5.5em; text-align: right; color: var(--text-secondary); margin-right: 8px; }
   
@@ -9422,6 +9477,7 @@ $HtmlPage = @'
   <div class="panel live-log-panel">
     <h2>&#128225; Attivit&agrave; Live - ultimi 1.000 eventi</h2>
     <div id="liveLogSummary" class="live-log-subtitle">In attesa di dati...</div>
+    <div class="live-log-subtitle">&#128274; cifrata (+ PQ = anche post-quantum) &middot; &#128275; non cifrata &middot; &#128190; dalla memoria e &#9940; bloccata = nessuna uscita su internet</div>
     <div id="liveLogFeed" class="live-log-feed"></div>
   </div>
 </div>
@@ -10291,6 +10347,18 @@ function renderPeriodicTasks(d) {
 let liveLogSignature = '';
 let liveLogChiaviRese = [];
 
+function pqBadgeLive(f) {
+  const tipi = {
+    si: ['pq-si', '&#128274; TLS 1.3 + PQ'], 'TLS 1.3': ['pq-tls', '&#128274; TLS 1.3'],
+    'TLS 1.2': ['pq-half', '&#128274; TLS 1.2'], 'TLS 1.1': ['pq-half', '&#128274; TLS 1.1'], 'TLS 1.0': ['pq-half', '&#128274; TLS 1.0'],
+    tls: ['pq-tls', '&#128274; TLS'], chiaro: ['pq-no', '&#128275; IN CHIARO'],
+    cache: ['pq-nd', '&#128190; CACHE'], rpz: ['pq-nd', '&#9940; BLOCCATA']
+  };
+  const t = tipi[f.pq] || ['pq-nd', 'N/D'];
+  const info = String(f.pq_info || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  return `<span class="live-log-pq" title="${info}"><span class="pq-badge ${t[0]}">${t[1]}</span></span>`;
+}
+
 function renderLiveLogFeed(d) {
   const cont = document.getElementById('liveLogFeed');
   if (!cont) return;
@@ -10306,7 +10374,7 @@ function renderLiveLogFeed(d) {
   // Prende gli ultimi 1000 elementi nell'ordine nativo (dal meno recente al piu recente)
   // Stesso cap del server (Select-Object -Last 1000 in Get-LiveRcodeFeed).
   const voci = feed.slice(-1000);
-  const sigLog = voci.length + '|' + JSON.stringify(voci[0]) + '|' + JSON.stringify(voci[voci.length - 1]) + '|' + ((d.live_feed_summary && d.live_feed_summary.totale) || 0);
+  const sigLog = voci.length + '|' + JSON.stringify(voci[0]) + '|' + JSON.stringify(voci[voci.length - 1]) + '|' + voci.map(f => f.pq || '').join(',') + '|' + ((d.live_feed_summary && d.live_feed_summary.totale) || 0);
   if (cont.__sigLog === sigLog) return;
   cont.__sigLog = sigLog;
   const wasAtBottom = (cont.scrollHeight - cont.scrollTop - cont.clientHeight) < 48;
@@ -10330,6 +10398,7 @@ function renderLiveLogFeed(d) {
     return `<div class="live-log-line">` +
       `<span class="live-log-num">${numeroTxt}</span>` +
       `<span class="muted">${f.orario || '--:--:--'}</span> ` +
+      pqBadgeLive(f) +
       `<span style="color:${colore};">${dominio}</span>` +
       `</div>`;
   }).join('');
