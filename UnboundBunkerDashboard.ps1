@@ -11605,11 +11605,19 @@ async function refresh(forceVersions) {
       let rigaFreschezza = '';
       if (fr) {
         const cls = classeEsito[fr.esito] || 'esito-warn';
-        const lbl = labelEsito[fr.esito] || fr.esito;
-        const oreTxt = fr.eta_txt || ((typeof fr.ore_fa === 'number' && fr.ore_fa >= 0) ? `${fr.ore_fa} ore fa` : '--');
-        rigaFreschezza = `<div style="display:flex; justify-content:space-between; font-size:0.92em; margin-top:1px;">
-          <span class="${cls}">${lbl}</span>
-          <span class="${cls}">(${oreTxt}) ${fr.ultimo_agg || 'N/D'}</span>
+        const lblMaiusc = labelEsito[fr.esito] || String(fr.esito);
+        const lbl = lblMaiusc === 'N/D' ? lblMaiusc : lblMaiusc.charAt(0) + lblMaiusc.slice(1).toLowerCase();
+        // eta senza secondi e con le ore abbreviate
+        let eta = String(fr.eta_txt || '').replace(/\s*\d+ sec fa$/, '').replace(/ ore/, ' h');
+        if (fr.eta_txt && fr.eta_txt !== '--') { eta = eta && eta !== '--' ? eta + ' fa' : 'meno di 1 min fa'; }
+        else { eta = ''; }
+        const m = String(fr.ultimo_agg || '').match(/^(\d\d\.\d\d)\.\d{4} - (\d\d:\d\d)/);
+        const quando = m ? `${m[1]} &middot; ${m[2]}` : 'N/D';
+        const inv = String(fr.ultimo_agg || '').match(/\((invariata dal [\d.]+)\)/);
+        const tip = `Ultimo controllo: ${fr.ultimo_agg || 'N/D'}` + (inv ? ` - contenuto ${inv[1].replace('invariata', 'invariato')}` : '');
+        rigaFreschezza = `<div class="${cls}" title="${tip}" style="display:flex; justify-content:space-between; gap:8px; font-size:0.92em; margin-top:1px; padding-left:1.7em; white-space:nowrap;">
+          <span>${fr.esito === 'ok' ? '&#10004;' : fr.esito === 'attenzione' ? '&#9888;' : '&#10008;'} ${lbl}${eta ? ' &middot; ' + eta : ''}</span>
+          <span>${quando}</span>
         </div>`;
       }
       return `<div style="border-bottom:1px solid rgba(255,255,255,0.05); padding:3px 0;">
