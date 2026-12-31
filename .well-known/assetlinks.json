@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.maurobigoni.radiolive",
+        "sha256_cert_fingerprints": ["40:0B:ED:2D:8B:C6:11:3A:B1:0A:B5:F2:4F:3D:93:7D:9F:5A:E8:28:51:7B:04:10:38:0E:2D:38:DD:83:2B:19"]
+      }
+    }]
